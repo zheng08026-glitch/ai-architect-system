@@ -1,13 +1,16 @@
 import { createAdminAccess } from './admin-access.js?v=20261022-speed';
 import { mountMembers } from './admin-members.js?v=20261014-detail-r2';
 import { mountMonitor } from './admin-monitor.js?v=20261017-sharedhost';
+import { mountJobs, isOwnerProfile } from './admin-jobs.js?v=20261203-jobs';
 
 const byId = id => document.getElementById(id);
 const content = byId('adminContent'), gate = byId('adminGate');
-const membersPanel = byId('membersPanel'), monitorPanel = byId('monitorPanel');
-const tabs = [byId('membersTab'), byId('monitorTab')];
+const panels = { members: byId('membersPanel'), monitor: byId('monitorPanel'), jobs: byId('jobsPanel') };
+const tabNames = ['members', 'monitor', 'jobs'];
+const tabs = [byId('membersTab'), byId('monitorTab'), byId('jobsTab')];
+const membersPanel = panels.members;
 const TOKEN_KEY = 'architect-ai-auth-token', EMAIL_KEY = 'architect-ai-auth-email';
-let activeTab = 'members', members, monitor, client, sessionRead = 0;
+let activeTab = 'members', members, monitor, jobs, client, sessionRead = 0;
 document.body.dataset.theme = localStorage.getItem('architect-ai-theme') || 'violet';
 
 function showAccess(state) {
@@ -17,6 +20,9 @@ function showAccess(state) {
   gate.hidden = ready;
   byId('adminIdentity').textContent = ready ? state.identity : '管理員專用';
   byId('adminRetry').disabled = state.status === 'checking';
+  const owner = ready && isOwnerProfile(access.readContext().profile);
+  tabs[2].hidden = !owner;
+  if (!owner) { jobs?.clear(); if (activeTab === 'jobs') selectTab('members'); }
   if (!ready) {
     members?.closeDetail();
     monitor?.stop(state.status === 'checking' ? 'paused' : 'unauthorized');
@@ -35,6 +41,7 @@ function showAccess(state) {
   members.updatePermissions();
   if (!members.loaded) void members.load();
   if (activeTab === 'monitor' && !document.hidden) void monitor.start();
+  if (activeTab === 'jobs' && owner && !jobs.loaded) void jobs.load();
 }
 const access = createAdminAccess({base: String(window.ARCHITECT_AI_API_BASE || '').trim().replace(/\/$/, ''), onChange:showAccess});
 members = mountMembers(membersPanel, {request:access.request, readProfile:() => access.readContext().profile});
@@ -43,28 +50,31 @@ monitor = mountMonitor(byId('adminMonitor'), {
   isActive:() => activeTab === 'monitor' && access.readContext().allowed,
   onUnauthorized:() => access.invalidate('denied'),
 });
+jobs = mountJobs(panels.jobs, {request:access.request, readContext:access.readContext});
 
 function selectTab(name) {
   if (activeTab === name) return;
   activeTab = name;
-  const showMembers = name === 'members';
-  membersPanel.hidden = !showMembers;
-  monitorPanel.hidden = showMembers;
-  tabs.forEach((tab, index) => {
-    const selected = index === (showMembers ? 0 : 1);
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
+  tabNames.forEach((tabName, index) => {
+    const selected = tabName === name;
+    panels[tabName].hidden = !selected;
+    tabs[index].setAttribute('aria-selected', String(selected));
+    tabs[index].tabIndex = selected ? 0 : -1;
   });
-  if (!showMembers && access.readContext().allowed && !document.hidden) void monitor.start();
+  if (name === 'monitor' && access.readContext().allowed && !document.hidden) void monitor.start();
   else monitor.stop();
+  if (name === 'jobs' && isOwnerProfile(access.readContext().profile) && !jobs.loaded) void jobs.load();
 }
 tabs.forEach((tab, index) => {
-  tab.addEventListener('click', () => selectTab(index === 0 ? 'members' : 'monitor'));
+  tab.addEventListener('click', () => selectTab(tabNames[index]));
   tab.addEventListener('keydown', event => {
     if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
-    selectTab(next === 0 ? 'members' : 'monitor'); tabs[next].focus();
+    const visible = tabs.map((item, position) => (item.hidden ? -1 : position)).filter(position => position >= 0);
+    const at = visible.indexOf(index);
+    const next = event.key === 'Home' ? visible[0] : event.key === 'End' ? visible.at(-1)
+      : visible[(at + (event.key === 'ArrowRight' ? 1 : visible.length - 1)) % visible.length];
+    selectTab(tabNames[next]); tabs[next].focus();
   });
 });
 

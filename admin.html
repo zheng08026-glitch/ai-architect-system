@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>管理後台 | ARCHITECT AI SYSTEM</title>
     <link rel="stylesheet" href="./styles.css?v=admin-page-20261017-sharedhost" />
-    <link rel="stylesheet" href="./admin.css?v=20261014-detail-r2" />
+    <link rel="stylesheet" href="./admin.css?v=20261203-jobs" />
   </head>
   <body class="admin-page">
     <header class="admin-page-header">
@@ -17,6 +17,7 @@
       <nav class="admin-page-nav" role="tablist" aria-label="管理後台功能">
         <button type="button" role="tab" id="membersTab" aria-controls="membersPanel" aria-selected="true" tabindex="0">會員管理</button>
         <button type="button" role="tab" id="monitorTab" aria-controls="monitorPanel" aria-selected="false" tabindex="-1">主機與排單監控</button>
+        <button type="button" role="tab" id="jobsTab" aria-controls="jobsPanel" aria-selected="false" tabindex="-1" hidden>所有生成紀錄</button>
       </nav>
     </header>
     <main class="admin-page-main">
@@ -44,10 +45,29 @@
           <div class="admin-page-section-header"><div><p class="panel-kicker">OPERATIONS</p><h1>主機與排單監控</h1><p>查看排單服務與各工作程式的最新回報。</p></div></div>
           <section id="adminMonitor" class="admin-monitor" aria-label="主機與排單監控"></section>
         </section>
+        <section id="jobsPanel" role="tabpanel" aria-labelledby="jobsTab" tabindex="0" hidden>
+          <div class="admin-page-section-header"><div><p class="panel-kicker">ALL JOBS</p><h1>所有生成紀錄</h1><p>所有會員與訪客的任務、成果與失敗原因（僅擁有者帳號可見）。</p></div></div>
+          <form class="jobs-filters" id="jobsFilters">
+            <label>會員 email<input name="email" type="search" placeholder="部分 email，或輸入 guest 只看訪客" autocomplete="off"></label>
+            <label>系統<select name="system" id="jobsSystem"><option value="">全部系統</option></select></label>
+            <label>狀態<select name="status"><option value="">全部</option><option value="completed">完成</option><option value="failed">失敗</option><option value="pending">排隊中／處理中</option></select></label>
+            <label>開始日期<input name="from" type="date"></label>
+            <label>結束日期<input name="to" type="date"></label>
+            <div class="jobs-filter-actions"><button class="primary-button compact" type="submit">查詢</button><button class="text-button" id="jobsReset" type="button">重設（最近 7 天）</button></div>
+          </form>
+          <p id="jobsSummary" class="jobs-summary" role="status"></p>
+          <p id="jobsMessage" class="admin-page-message" role="status"></p>
+          <div class="jobs-list" id="jobsList"></div>
+          <nav class="jobs-pager" id="jobsPager" aria-label="生成紀錄分頁"></nav>
+          <dialog class="admin-member-dialog job-detail-dialog" id="jobDetail" aria-labelledby="jobDetailTitle">
+            <div class="admin-detail-header"><div><p class="panel-kicker">JOB DETAIL</p><h2 id="jobDetailTitle">任務明細</h2></div><button class="text-button" id="jobDetailClose" type="button">關閉明細</button></div>
+            <div id="jobDetailContent" class="job-detail-content" tabindex="0" aria-label="任務詳細資料"></div>
+          </dialog>
+        </section>
       </div>
     </main>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="./config.js?v=member-usage-20260604"></script>
-    <script type="module" src="./admin-page.js?v=20261022-speed"></script>
+    <script type="module" src="./admin-page.js?v=20261203-jobs"></script>
   </body>
 </html>

@@ -14,6 +14,7 @@ const staticRuntimeFiles = [
   'admin-page.js',
   'admin-members.js',
   'admin-access.js',
+  'admin-jobs.js',
   'admin.css',
   'styles.css',
   'systems-ui.css',
