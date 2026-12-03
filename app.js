@@ -578,8 +578,8 @@ const JOB_STATUS_FETCH_FAILURE_LIMIT = 5;
 const ZIP_FETCH_RETRY_LIMIT = 3;
 const TRANSIENT_FETCH_MESSAGE = "連線不穩，繼續等待";
 const JOB_DISCONNECTED_MESSAGE = "連線暫時中斷，系統仍可能在背景執行中，請稍候或至任務紀錄查看結果。";
-const PUBLIC_INPUT_JOB_ERROR_MESSAGE = "任務未完成：輸入錯誤。請檢查上傳圖片、文字提示或檔案格式後再送出。";
-const PUBLIC_SYSTEM_JOB_ERROR_MESSAGE = "任務未完成：系統錯誤。系統已保留紀錄，請稍後再試或聯絡管理員。";
+const PUBLIC_INPUT_JOB_ERROR_MESSAGE = "生成失敗，請聯絡管理員。";
+const PUBLIC_SYSTEM_JOB_ERROR_MESSAGE = "生成失敗，請聯絡管理員。";
 const PUBLIC_JOB_ERROR_MESSAGE = PUBLIC_SYSTEM_JOB_ERROR_MESSAGE;
 const INPUT_JOB_ERROR_PATTERN =
   /missing required file|must be an image|invalid image|cannot identify image file|unsupported image|image file is truncated|exceeds the available context|available context size|n_prompt_tokens|prompt is too long|prompt too long|too many tokens/i;
@@ -1484,9 +1484,15 @@ function uploadField(input) {
   wrapper.querySelector("input").addEventListener("change", (event) => {
     const [file] = event.target.files;
     if (!file) return;
-    if (key.startsWith("A9-3-")) a93PresetLoadVersion += 1;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const problem = await uploadImageProblem(file, reader.result);
+      if (problem) {
+        event.target.value = "";
+        showUploadProblem(wrapper, problem);
+        return;
+      }
+      if (key.startsWith("A9-3-")) a93PresetLoadVersion += 1;
       previews.set(key, reader.result);
       uploadedFiles.set(key, file);
       renderApp();
@@ -1494,6 +1500,38 @@ function uploadField(input) {
     reader.readAsDataURL(file);
   });
   return wrapper;
+}
+
+// Same limits as the dispatch server (MAX_UPLOAD_BYTES / MAX_UPLOAD_SIDE): stop here, before anything is sent or charged.
+const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+const UPLOAD_MAX_SIDE = 4096;
+const UPLOAD_TOO_LARGE_MESSAGE = `圖片太大，請縮小後再上傳（檔案上限 20 MB、長邊上限 ${UPLOAD_MAX_SIDE} 像素）。`;
+
+function uploadImageProblem(file, dataUrl) {
+  if (file.size > UPLOAD_MAX_BYTES) return Promise.resolve(UPLOAD_TOO_LARGE_MESSAGE);
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      const width = image.naturalWidth;
+      const height = image.naturalHeight;
+      resolve(Math.max(width, height) > UPLOAD_MAX_SIDE
+        ? `${UPLOAD_TOO_LARGE_MESSAGE}這張是 ${width} × ${height} 像素。`
+        : "");
+    };
+    image.onerror = () => resolve("無法讀取圖片，請改用 JPG 或 PNG 再上傳。");
+    image.src = dataUrl;
+  });
+}
+
+function showUploadProblem(wrapper, message) {
+  let notice = wrapper.querySelector(".upload-problem");
+  if (!notice) {
+    notice = document.createElement("p");
+    notice.className = "generation-notice upload-problem";
+    notice.setAttribute("role", "alert");
+    wrapper.append(notice);
+  }
+  notice.textContent = message;
 }
 
 const A9_HORIZONTAL_PROMPT = `对于目标视频，在目标视频的第 0.00 秒，完全参考 <Picture 1>（来自 [Shot 1]）。
@@ -2408,7 +2446,7 @@ function getJobErrorMessage(error) {
       ? PUBLIC_INPUT_JOB_ERROR_MESSAGE
       : PUBLIC_SYSTEM_JOB_ERROR_MESSAGE
     : rawMessage;
-  if (safeMessage.startsWith("任務未完成")) return safeMessage;
+  if (safeMessage.startsWith("任務未完成") || safeMessage === PUBLIC_SYSTEM_JOB_ERROR_MESSAGE) return safeMessage;
   return `任務未完成：${safeMessage || "任務失敗"}`;
 }
 

@@ -135,7 +135,7 @@ window.AIAS_A2_PLUS = (() => {
         }
         if (!current()) return;
         if (job?.status === 'completed') { draft.key = ''; await context.results(job); await context.refresh(); return; }
-        if (job?.status === 'failed') { draft.key = ''; throw new Error(job.error_type === 'input' ? '任務未完成：輸入錯誤，請檢查圖片與提詞。' : '任務未完成：系統錯誤，請稍後再試。'); }
+        if (job?.status === 'failed') { draft.key = ''; throw new Error('生成失敗，請聯絡管理員。'); }
         if (job) context.progress(job);
         await new Promise(resolve => setTimeout(resolve, 3000));
       }
