@@ -351,7 +351,14 @@ systems.push({id:"A11_1",status:"Live System",tier:"會員",result:"dxf",inputs:
   desc:"上傳 CAD 直接輸出的向量 PDF 圖面，轉成保留圖層、實際尺寸（mm）的 DXF，並自動核對尺寸標註。會員可用，不扣點數。"});
 gridSystems.push({...systems.find((system) => system.id === "A11_1"), targetId:"A11_1", gridDisplayId:"A11", title:"PDF TO DXF", subtitle:"PDF(向量格式) 2 DXF"});
 sidebarGroups.push({id:"A11",systemId:"A11_1"});
-const EMBEDDED_TOOL_IDS = ["A2-3", "A10_SITE", "A11_1"];
+// A12-1 自動排平面-高層建築 (測試中, 2026-12-13): embedded tool (a12/embedded.js) with its own CPU queue; no credits.
+// The dispatch lets only full-access members in until the owner opens it to everyone.
+systems.push({id:"A12_1",status:"Live System",statusLabel:"測試中",tier:"全功能開通",result:"plan",inputs:[],count:false,prompt:false,
+  displayId:"A12",title:"AUTO PLAN",subtitle:"自動排平面-高層建築",activeTitle:"A12-1｜自動排平面-高層建築（測試中）",
+  desc:"填寫基地、退縮與法規數字，自動排出辦公大樓（停車優先）的地下室、核心與各層平面，附剖面、臨路立面與檢核表，可下載 DXF。結果僅供初步評估。"});
+gridSystems.push({...systems.find((system) => system.id === "A12_1"), targetId:"A12_1", gridDisplayId:"A12", title:"AUTO PLAN", subtitle:"自動排平面-高層建築"});
+sidebarGroups.push({id:"A12",systemId:"A12_1"});
+const EMBEDDED_TOOL_IDS = ["A2-3", "A10_SITE", "A11_1", "A12_1"];
 // A11 is free, but its jobs still appear in 會員中心 → 近期任務 so members can download again later.
 const A11_RECORD_FILES = [
   {kind: "dxf", label: "下載 DXF", suffix: ".dxf"},
@@ -359,14 +366,20 @@ const A11_RECORD_FILES = [
   {kind: "dimensions", label: "尺寸核對表", suffix: "_dimensions.csv"},
   {kind: "report", label: "轉換報告", suffix: "_report.json"},
 ];
-async function downloadA11RecordFile(job, kind, button) {
-  const item = A11_RECORD_FILES.find(file => file.kind === kind);
+// A12 is free too; its jobs keep DXF and plan downloads in 會員中心 → 近期任務.
+const A12_RECORD_FILES = [
+  {kind: "dxf", label: "下載 DXF", suffix: ".dxf"},
+  {kind: "plan", label: "平面圖", suffix: "_plan.png"},
+  {kind: "sections", label: "剖面立面", suffix: "_sections.png"},
+];
+async function downloadA11RecordFile(job, kind, button, system = "a11") {
+  const item = (system === "a12" ? A12_RECORD_FILES : A11_RECORD_FILES).find(file => file.kind === kind);
   if (!job?.job_id || !item) return;
   const label = button.textContent;
   button.disabled = true;
   button.textContent = "下載中…";
   try {
-    const response = await fetch(`${getApiBase()}/api/a11/jobs/${encodeURIComponent(job.job_id)}/files/${kind}`, {
+    const response = await fetch(`${getApiBase()}/api/${system}/jobs/${encodeURIComponent(job.job_id)}/files/${kind}`, {
       headers: getAuthHeaders(), cache: "no-store",
     });
     if (response.status === 401) throw new Error("登入驗證已過期，請重新登入後下載。");
@@ -376,7 +389,7 @@ async function downloadA11RecordFile(job, kind, button) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = (job.source_name || "drawing") + item.suffix;
+    link.download = (job.source_name || (system === "a12" ? "auto-plan" : "drawing")) + item.suffix;
     document.body.append(link);
     link.click();
     link.remove();
@@ -397,6 +410,33 @@ let expandedSidebarGroup = a23LocalTest ? "A2" : null;
 let a23EditorPromise = null;
 let siteEditorPromise = null;
 let a11EditorPromise = null;
+let a12EditorPromise = null;
+
+function renderA12Editor(system) {
+  const panel = document.querySelector('.tool-panel');
+  const active = system.id === 'A12_1';
+  panel.classList.toggle('a12-active', active);
+  let host = document.getElementById('a12Host');
+  if (!active) { if (host) host.hidden = true; return; }
+  if (host) { host.hidden = false; a12EditorPromise?.then(editor => editor?.refreshAccess()); return; }
+  host = document.createElement('div'); host.id = 'a12Host'; panel.append(host);
+  host.textContent = '正在載入 A12-1 自動排平面-高層建築…';
+  a12EditorPromise = import('./a12/embedded.js?v=20261213-a12').then(async editor => {
+    host.textContent = '';
+    return editor.mount(host, {
+      apiBase: getApiBase, token: getAuthToken, email: getAuthEmail,
+      refreshMember: loadMemberCenter,
+      login: () => { authMessage.textContent = '請登入會員後使用 A12-1 自動排平面-高層建築。'; authDialog.showModal(); },
+    });
+  }).catch(() => {
+    host.remove();
+    const error = document.createElement('div'); error.id = 'a12Host';
+    error.innerHTML = '<p>A12-1 工作區載入失敗，請重試。</p><button type="button" class="text-button">重新載入工作區</button>';
+    error.hidden = activeId !== 'A12_1'; panel.append(error);
+    error.querySelector('button').onclick = () => { error.remove(); a12EditorPromise = null; renderA12Editor(getActiveSystem()); };
+    return null;
+  });
+}
 
 function renderA11Editor(system) {
   const panel = document.querySelector('.tool-panel');
@@ -849,14 +889,21 @@ function renderJobList(records = []) {
       const downloadUrl = imageUrls[0] || "";
       const errorMessage = getPublicJobError(job);
       const isA11 = job.system_id === "A11_PDF2DXF";
+      const isA12 = job.system_id === "A12_AUTOPLAN";
       const a11Buttons = isA11 && job.status === "completed"
         ? A11_RECORD_FILES.filter(item => (job.a11_files || []).includes(item.kind))
           .map(item => `<button type="button" class="text-button" data-a11-download="${index}" data-a11-kind="${item.kind}">${item.label}</button>`).join("")
+        : isA12 && job.status === "completed"
+        ? A12_RECORD_FILES.filter(item => (job.a12_files || []).includes(item.kind))
+          .map(item => `<button type="button" class="text-button" data-a12-download="${index}" data-a12-kind="${item.kind}">${item.label}</button>`).join("")
         : "";
+      const recordTitle = isA11 ? "A11-1 PDF 轉 DXF（免費）"
+        : isA12 ? `A12-1 自動排平面（測試中）${job.status === "completed" ? (job.a12_verdict === "PASS" ? "・無不合格" : "・有不合格") : ""}`
+        : a2Plus?.presets[job.system_id]?.label || job.system_id || "AI";
       return `
         <div class="record-item" data-job-index="${index}" ${index >= 10 ? "hidden" : ""}>
-          <strong>${escapeHtml(isA11 ? "A11-1 PDF 轉 DXF（免費）" : a2Plus?.presets[job.system_id]?.label || job.system_id || "AI")} · ${escapeHtml(job.status || "pending")}</strong>
-          <small>${escapeHtml(formatJobTime(job.completed_at || job.failed_at || job.created_at) || job.job_id || "")}${isA11 && job.source_name ? ` · ${escapeHtml(job.source_name)}.pdf` : ""}</small>
+          <strong>${escapeHtml(recordTitle)} · ${escapeHtml(job.status || "pending")}</strong>
+          <small>${escapeHtml(formatJobTime(job.completed_at || job.failed_at || job.created_at) || job.job_id || "")}${isA11 && job.source_name ? ` · ${escapeHtml(job.source_name)}.pdf` : isA12 && job.source_name ? ` · ${escapeHtml(job.source_name)}` : ""}</small>
           ${errorMessage ? `<small>${escapeHtml(errorMessage)}</small>` : ""}
           <div class="record-actions">
             ${a11Buttons}
@@ -1129,6 +1176,7 @@ const systemArtworkCrops = {
 // silver/white, cropped to the drawing (480 x 239). systems-ui.css shows the one that matches the theme.
 const systemIconImages = {
   A11: { dark: "./assets/system-icons/a11-pdf-to-dxf-dark.webp", light: "./assets/system-icons/a11-pdf-to-dxf-light.webp", size: [480, 239] },
+  A12: { dark: "./assets/system-icons/a12-auto-plan-dark.webp", light: "./assets/system-icons/a12-auto-plan-light.webp", size: [480, 239] },
 };
 
 function systemIllustration(systemId, className) {
@@ -1202,7 +1250,7 @@ function systemCard(system) {
   card.innerHTML = `
     <div class="system-card-top">
       <span class="system-id">${system.gridDisplayId || system.displayId || system.id}</span>
-      <span class="status-pill ${system.status === "Live System" ? "with-dot" : "pending"}">${system.status}</span>
+      <span class="status-pill ${system.status === "Live System" && !system.statusLabel ? "with-dot" : "pending"}">${system.statusLabel || system.status}</span>
     </div>
     <h3>${system.title}</h3>
     <p>${system.subtitle}</p>
@@ -2895,12 +2943,13 @@ function renderApp() {
   activeTitle.textContent =
     system.activeTitle || `${system.displayId || system.id} ${system.title}`;
   activeDesc.textContent = system.desc;
-  activeStatus.textContent = system.id === "A10" ? "僅供歷史成果" : system.status;
-  activeStatus.classList.toggle("pending", system.status !== "Live System");
+  activeStatus.textContent = system.id === "A10" ? "僅供歷史成果" : system.statusLabel || system.status;
+  activeStatus.classList.toggle("pending", system.status !== "Live System" || Boolean(system.statusLabel));
 
   renderA23Editor(system);
   renderSiteEditor(system);
   renderA11Editor(system);
+  renderA12Editor(system);
   if (EMBEDDED_TOOL_IDS.includes(system.id)) { renderHowToUse(system); renderToolGuide(); return; }
   renderInputs(system);
   renderResult(system);
@@ -3563,6 +3612,11 @@ jobList?.addEventListener("click", (event) => {
   const a11Button = event.target.closest("[data-a11-download]");
   if (a11Button) {
     void downloadA11RecordFile(memberJobs[Number(a11Button.dataset.a11Download)], a11Button.dataset.a11Kind, a11Button);
+    return;
+  }
+  const a12Button = event.target.closest("[data-a12-download]");
+  if (a12Button) {
+    void downloadA11RecordFile(memberJobs[Number(a12Button.dataset.a12Download)], a12Button.dataset.a12Kind, a12Button, "a12");
     return;
   }
   const button = event.target.closest("[data-open-job]");

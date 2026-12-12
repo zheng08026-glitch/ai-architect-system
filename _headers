@@ -26,6 +26,24 @@
 /*.html
   Cache-Control: public, max-age=0, must-revalidate
 
+# A12 form runs in a same-origin iframe inside the workspace; every other page keeps X-Frame-Options: DENY.
+# Pages answers /a12/form.html with a 308 to /a12/form, so both paths carry the exception.
+/a12/form.html
+  ! X-Frame-Options
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+
+/a12/form
+  ! X-Frame-Options
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+
+# A12 modules change with each release; never mix versions.
+/a12/*
+  Cache-Control: no-store
+  CDN-Cache-Control: no-store
+  Cloudflare-CDN-Cache-Control: no-store
+
 # Mutable A10-Site editor modules must not retain mixed deployment versions.
 /a10-site/*
   Cache-Control: no-store

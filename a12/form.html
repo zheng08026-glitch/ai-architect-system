@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A12-1 自動排平面-高層建築｜基地資料</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* 版面：單欄表單，像一張分頁的建照資料表；頂端是章節籤條，基地圖用地界紅、道路藍 */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --ink: #1c2330; --muted: #5b6474; --line: #d8dde5; --soft: #eef1f5;
+  --accent: #b3261e; --road: #2f6690; --ok: #2e7d4f; --warn: #a15c00; --bad: #b3261e; --focus: #2f6690;
+  --sans: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151b; --surface: #181e26; --ink: #e5e9ef; --muted: #9aa3b2; --line: #2b333f; --soft: #1f2630;
+  --accent: #ef7268; --road: #79aed6; --ok: #6cc28f; --warn: #e3a94f; --bad: #ef7268; --focus: #79aed6; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #181e26; --ink: #e5e9ef; --muted: #9aa3b2; --line: #2b333f; --soft: #1f2630;
+  --accent: #ef7268; --road: #79aed6; --ok: #6cc28f; --warn: #e3a94f; --bad: #ef7268; --focus: #79aed6; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.6; }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 64px; }
+header.top h1 { font-size: 1.55rem; margin: 0 0 4px; text-wrap: balance; letter-spacing: .01em; }
+header.top p { margin: 0; color: var(--muted); max-width: 62ch; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+nav.steps { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px; margin-top: 14px; border-bottom: 1px solid var(--line); display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+nav.steps a { flex: none; text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; font-size: .86rem; display: flex; gap: 6px; align-items: center; }
+nav.steps a .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+nav.steps a.ok .dot { background: var(--ok); }
+nav.steps a.err .dot { background: var(--bad); }
+.banner { margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: var(--soft); border-left: 4px solid var(--warn); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-top: 18px; scroll-margin-top: 70px; }
+section.card > h2 { margin: 0 0 4px; font-size: 1.12rem; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+section.card > h2 .no { font-family: var(--mono); color: var(--muted); font-size: .85rem; font-weight: 500; }
+section.card > p.lead { margin: 0 0 14px; color: var(--muted); font-size: .9rem; max-width: 70ch; }
+.kv { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); gap: 10px 16px; align-items: start; }
+.kv label { padding-top: 7px; font-size: .92rem; }
+.kv label .req { color: var(--bad); margin-left: 2px; }
+.kv .hint, .hint { color: var(--muted); font-size: .8rem; margin-top: 3px; }
+@media (max-width: 640px) { .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; } .kv label { padding-top: 10px; } }
+input[type=text], input[type=date], select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; min-width: 0; }
+textarea { font-family: var(--mono); font-size: .85rem; min-height: 120px; }
+input.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.bad-field { border-color: var(--bad) !important; box-shadow: 0 0 0 1px var(--bad); }
+.unit { display: flex; align-items: center; gap: 6px; } .unit span { color: var(--muted); font-size: .85rem; flex: none; }
+a.btn { display: inline-block; text-decoration: none; line-height: 1.5; }
+button, a.btn { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 6px 12px; }
+button.primary { background: var(--road); border-color: var(--road); color: var(--surface); font-weight: 500; }
+button.ghost { background: transparent; }
+button.small { padding: 3px 9px; font-size: .85rem; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tbl-wrap { overflow-x: auto; margin-top: 8px; }
+table.grid { border-collapse: collapse; width: 100%; min-width: 560px; }
+table.grid th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.grid td { padding: 4px 6px; border-bottom: 1px solid var(--soft); vertical-align: top; }
+table.grid td input, table.grid td select { padding: 4px 6px; }
+.site-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .site-layout { grid-template-columns: minmax(0, 1fr); } }
+.plan { background: var(--soft); border-radius: 8px; border: 1px solid var(--line); }
+.plan svg { display: block; width: 100%; height: auto; max-width: 100%; }
+.plan .cap { font-size: .78rem; color: var(--muted); padding: 6px 10px; display: flex; gap: 14px; flex-wrap: wrap; }
+.sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+.edges { display: grid; gap: 10px; }
+.edge { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); scroll-margin-top: 80px; }
+.edge.flash { outline: 2px solid var(--focus); }
+.edge .head { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-weight: 500; }
+.edge .head .len { font-family: var(--mono); color: var(--muted); font-weight: 400; font-size: .85rem; }
+.edge .f label { display: block; font-size: .78rem; color: var(--muted); }
+.edge .chk { display: flex; align-items: center; gap: 6px; padding-top: 18px; }
+.survey { display: grid; gap: 8px; }
+.survey .q { display: grid; grid-template-columns: 90px auto minmax(90px, 140px) minmax(0, 1fr); gap: 8px; align-items: center; }
+@media (max-width: 640px) { .survey .q { grid-template-columns: 80px auto minmax(0, 1fr); } .survey .q input.where { grid-column: 1 / -1; } }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 4px 10px; background: var(--surface); }
+.seg button[aria-pressed=true] { background: var(--road); color: var(--surface); }
+.errs { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.errs li { font-size: .9rem; } .errs a { color: var(--bad); }
+.okline { color: var(--ok); font-weight: 500; }
+details { margin-top: 10px; } summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+pre.json { font-family: var(--mono); font-size: .78rem; background: var(--soft); border-radius: 6px; padding: 10px; overflow-x: auto; max-height: 360px; }
+.subs { display: grid; gap: 12px; margin-top: 8px; }
+.sub { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.sub .h { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.pill { font-size: .78rem; border-radius: 999px; padding: 1px 9px; border: 1px solid currentColor; }
+.pill.submitted { color: var(--muted); } .pill.running { color: var(--warn); } .pill.done { color: var(--ok); } .pill.error { color: var(--bad); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.chip { font-family: var(--mono); font-size: .78rem; background: var(--soft); border-radius: 4px; padding: 1px 7px; }
+.chip.fail { color: var(--bad); }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+.fact { background: var(--soft); border-radius: 6px; padding: 6px 9px; } .fact b { display: block; font-size: .75rem; color: var(--muted); font-weight: 400; } .fact span { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.shots { display: grid; gap: 10px; margin-top: 10px; } .shots figure { margin: 0; } .shots img { border: 1px solid var(--line); border-radius: 6px; background: #fff; } .shots figcaption { font-size: .8rem; color: var(--muted); }
+.checks { width: 100%; border-collapse: collapse; font-size: .82rem; } .checks td { border-bottom: 1px solid var(--soft); padding: 3px 5px; vertical-align: top; } .checks td.s { font-family: var(--mono); white-space: nowrap; }
+.s-PASS { color: var(--ok); } .s-FAIL { color: var(--bad); } .s-WARN { color: var(--warn); } .s-INFO, .s-UNCHECKED { color: var(--muted); }
+.note { font-size: .82rem; color: var(--muted); }
+td.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+tr.selrow td { background: var(--soft); }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>A12-1 自動排平面-高層建築</h1>
+    <p>辦公大樓、停車優先。填完按「開始排平面」，系統排隊計算（一案約 1–2 分鐘），平面、剖面、立面和檢核結果會出現在下方，並可下載 DXF。結果僅供初步評估。</p>
+  </header>
+  <div class="banner" id="exampleBanner" hidden>
+    <span>目前是<b>範例資料</b>（假設的 32 × 42 m 基地），不是你的案子。匯入基地 JSON 或清除後開始填。</span>
+    <button class="small" id="clearBtn" type="button">清除，從空白開始</button>
+  </div>
+  <nav class="steps" id="nav" aria-label="章節"></nav>
+  <main id="app"></main>
+</div>
+
+<script type="application/json" id="schema">{"kv": {"基本": [{"path": "name", "label": "方案名稱", "kind": "text", "note": "報告、圖面的標題", "options": null, "required": true}, {"path": "source", "label": "資料來源", "kind": "text", "note": "基地形狀、退縮、數字從哪裡來（DWG、謄本、試算表…）", "options": null, "required": false}, {"path": "program.buildingType", "label": "建築類型", "kind": "choice", "note": "目前只有辦公", "options": [["辦公", "辦公"]], "required": true}, {"path": "program.mode", "label": "排法", "kind": "choice", "note": "目前只有停車優先（先排地下停車，再排地上）", "options": [["停車優先", "parking-first"]], "required": true}, {"path": "basement.floorHeightsM.1F", "label": "1F 樓高 m", "kind": "num", "note": "空白＝程式預設", "options": null, "required": false}, {"path": "basement.floorHeightsM.typical", "label": "標準層樓高 m", "kind": "num", "note": "空白＝程式預設", "options": null, "required": false}, {"path": "basement.groundRaiseM", "label": "1F 比基地地面抬高 m", "kind": "num", "note": "空白＝1.0 m；影響地下室車道（1F→B1 坡道）長度、建築物高度", "options": null, "required": false}, {"path": "basement.orientEdge", "label": "平面方向邊（邊號）", "kind": "int", "note": "平面拉水平垂直對齊這條邊；空白＝最長的主要面前道路", "options": null, "required": false}, {"path": "tower.fallZone", "label": "落物曲線做法", "kind": "choice", "note": "空白＝樓高到哪退到哪", "options": [["樓高到哪退到哪", "progressive"], ["50 m 以上一次退", "above50"], ["整棟一起退", "whole"]], "required": false}, {"path": "tower.coreTemplate", "label": "核心範本", "kind": "choice", "note": "空白＝自動（螺旋坡道用分離式，環狀車道用案例 A，其他用標準）；環狀車道只能用案例 A", "options": [["自動（依坡道型式）", null], ["標準（兩間排煙室）", "vestibule"], ["A 梯陽台＋B 梯排煙室兼梯廳", "balcony"], ["案例 A（陽台在長邊）", "caseA"], ["緊湊（U 形坡道內側）", "compact"], ["分離式（螺旋坡道）", "helixSplit"]], "required": false}, {"path": "tower.stairB", "label": "特安梯B 位置（分離式核心）", "kind": "choice", "note": "空白＝貼核心（自動選邊）", "options": [["貼核心（自動選邊）", "core"], ["貼核心・男廁側", "core-m"], ["貼核心・女廁側", "core-f"], ["臨路段兩端", "end"]], "required": false}, {"path": "tower.avoidFireReview", "label": "避開防綜（25 層、90 m 以下）", "kind": "bool", "note": "空白＝是", "options": [["是", true], ["否", false]], "required": false}], "容積": [{"path": "land.capRatio", "label": "容積上限倍率", "kind": "pct", "note": "例：200%＝基準容積 × 2；空白＝暫用 200%（保守可填 150%）", "options": null, "required": false}, {"path": "land.transfer.ratio", "label": "容積移轉比例", "kind": "pct", "note": "基準容積的百分比；沒有就空白", "options": null, "required": false}, {"path": "land.transfer.addM2", "label": "容積移轉定額 m²", "kind": "num", "note": "另外加的固定面積；沒有就空白", "options": null, "required": false}], "停車": [{"path": "parking.source", "label": "停車法規來源", "kind": "text", "note": "例：臺北市土管辦公；下面兩張級距表照它填", "options": null, "required": false}, {"path": "parking.basisM2", "label": "計算樓地板 m²", "kind": "num", "note": "空白＝用允建容積", "options": null, "required": false}, {"path": "parking.extraCars", "label": "另加汽車（輛）", "kind": "int", "note": "法定以外另外要的車位", "options": null, "required": false}, {"path": "parking.loading", "label": "裝卸位（個）", "kind": "int", "note": "", "options": null, "required": false}, {"path": "parking.accessible", "label": "無障礙車位（個）", "kind": "int", "note": "", "options": null, "required": false}, {"path": "basement.maxFloors", "label": "地下室最多幾層", "kind": "int", "note": "", "options": null, "required": false}, {"path": "basement.entryEdge", "label": "車道進出邊（邊號）", "kind": "int", "note": "螺旋、後翼直線、環狀車道一定要填", "options": null, "required": false}, {"path": "basement.layout", "label": "坡道型式", "kind": "choice", "note": "空白＝直線坡道", "options": [["直線坡道（預設）", null], ["後翼直線坡道（凸字形）", "rearRamp"], ["螺旋坡道（後翼半圈）", "helix"], ["環狀車道（敦南案柱網）", "ring"]], "required": false}, {"path": "basement.b1Use", "label": "B1 用途", "kind": "choice", "note": "空白＝機車", "options": [["機車", "motorcycles"], ["汽車", "cars"]], "required": false}, {"path": "basement.lane", "label": "直線坡道車道", "kind": "choice", "note": "空白＝單車道", "options": [["單車道", "single"], ["雙車道", "double"]], "required": false}], "核心機電": [{"path": "mepSurvey.askedOn", "label": "詢問日期", "kind": "date", "note": "例：2026-11-25（排核心前要先問）", "options": null, "required": false}, {"path": "mepSurvey.hvac", "label": "空調系統", "kind": "choice", "note": "", "options": [["VRV 多聯變頻", "vrv"], ["冰水主機＋每層空調箱", "chilled"]], "required": false}, {"path": "mepSurvey.generator", "label": "緊急發電機位置", "kind": "choice", "note": "", "options": [["屋頂", "roof"], ["地下室", "basement"]], "required": false}, {"path": "mepSurvey.passengerElevators", "label": "客梯台數", "kind": "int", "note": "不含緊急昇降機", "options": null, "required": false}, {"path": "mepSurvey.passengerDown", "label": "客梯下地下室台數", "kind": "int", "note": "", "options": null, "required": false}, {"path": "mepSurvey.toilets", "label": "廁所", "kind": "text", "note": "位置、做法（文字）", "options": null, "required": false}, {"path": "mepSurvey.drainTransfer", "label": "排水轉管", "kind": "choice", "note": "", "options": [["在 1F 天花板轉管", "1F"], ["不轉管，直通地下", "none"]], "required": false}, {"path": "mepSurvey.note", "label": "備註", "kind": "text", "note": "", "options": null, "required": false}], "參考": [{"path": "reference.aboveFloors", "label": "地上層數", "kind": "int", "note": "實際案例的數字（只拿來比較，不影響排法）", "options": null, "required": false}, {"path": "reference.basementFloors", "label": "地下層數", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.totalFloorAreaM2", "label": "總樓地板 m²（含地下、不含屋突）", "kind": "num", "note": "", "options": null, "required": false}, {"path": "reference.legalCars", "label": "法定汽車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.cars", "label": "實設汽車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.legalMotorcycles", "label": "法定機車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.motorcycles", "label": "實設機車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.note", "label": "備註", "kind": "text", "note": "", "options": null, "required": false}]}, "tables": {"基地座標": {"cols": [{"key": "idx", "label": "點號", "kind": "int", "options": null, "required": false}, {"key": "x", "label": "X m", "kind": "num", "options": null, "required": true}, {"key": "y", "label": "Y m", "kind": "num", "options": null, "required": true}], "note": "依序繞基地一圈（順、逆時針都可），用 DWG 配置圖的公尺座標；點號從 0 開始，邊 i＝點 i → 點 i+1（最後一點接回點 0）"}, "各邊": {"cols": [{"key": "idx", "label": "邊號", "kind": "int", "options": null, "required": false}, {"key": "kind", "label": "種類", "kind": "choice", "options": [["主要面前道路", "主要面前道路"], ["面前道路", "面前道路"], ["計畫道路", "計畫道路"], ["道路", "道路"], ["鄰地境界線", "鄰地境界線"]], "required": true}, {"key": "roadWidthM", "label": "路寬 m", "kind": "num", "options": null, "required": false}, {"key": "groundM", "label": "1F 退縮 m", "kind": "num", "options": null, "required": true}, {"key": "arcade", "label": "騎樓", "kind": "bool", "options": [["是", true], ["否", false]], "required": false}, {"key": "upperM", "label": "2F 以上退縮 m", "kind": "num", "options": null, "required": false}, {"key": "basementMode", "label": "地下室", "kind": "choice", "options": [["貼地界線", "boundary"], ["同地面層", "sameAsGround"], ["退縮（填右邊距離）", "setback"]], "required": true}, {"key": "basementM", "label": "地下室退縮 m", "kind": "num", "options": null, "required": false}, {"key": "t1a", "label": "加退起算高度 m", "kind": "num", "options": null, "required": false}, {"key": "t1d", "label": "加退 m", "kind": "num", "options": null, "required": false}, {"key": "t2a", "label": "第二段起算高度 m", "kind": "num", "options": null, "required": false}, {"key": "t2d", "label": "加退 m", "kind": "num", "options": null, "required": false}], "note": "每條邊一列，邊號和「基地座標」對應。有騎樓時 2F 以上退縮一定要填；沒騎樓時 2F 以上空白＝同 1F。依高度加退（高度比、斜線）沒有就空白"}, "地籍": {"cols": [{"key": "section", "label": "地段", "kind": "text", "options": null, "required": false}, {"key": "number", "label": "地號", "kind": "text", "options": null, "required": true}, {"key": "areaM2", "label": "登記面積 m²", "kind": "num", "options": null, "required": true}, {"key": "zone", "label": "使用分區（地目）", "kind": "text", "options": null, "required": false}, {"key": "coverageRatio", "label": "建蔽率", "kind": "pct", "options": null, "required": true}, {"key": "floorAreaRatio", "label": "容積率", "kind": "pct", "options": null, "required": true}, {"key": "excavationRatio", "label": "開挖率", "kind": "pct", "options": null, "required": false}, {"key": "allowedUses", "label": "允許用途", "kind": "list", "options": null, "required": false}, {"key": "maxHeightM", "label": "高度上限 m", "kind": "num", "options": null, "required": false}], "note": "每筆地號一列，以謄本為準。允許用途用「、」分開，例：辦公、住宅"}, "容積獎勵": {"cols": [{"key": "name", "label": "名稱", "kind": "text", "options": null, "required": true}, {"key": "ratio", "label": "比例", "kind": "pct", "options": null, "required": false}, {"key": "addM2", "label": "定額 m²", "kind": "num", "options": null, "required": false}], "note": "每一項獎勵一列（危老、都更、綠建築…），比例＝基準容積的百分比"}, "汽車級距": {"cols": [{"key": "uptoM2", "label": "樓地板到 m²", "kind": "num", "options": null, "required": false}, {"key": "perM2", "label": "每幾 m² 一輛", "kind": "num", "options": null, "required": true}], "note": "照地方土管填；最後一級的「樓地板到」空白＝以上全部。整張表空白＝建築技術規則第 59 條第一類"}, "機車級距": {"cols": [{"key": "uptoM2", "label": "樓地板到 m²", "kind": "num", "options": null, "required": false}, {"key": "perM2", "label": "每幾 m² 一輛", "kind": "num", "options": null, "required": true}], "note": "照地方土管填；整張表空白＝不算機車"}}, "survey": [["arcade", "騎樓"], ["front", "前院退縮"], ["rear", "後院退縮"], ["side", "側院退縮"], ["all", "各向退縮"]], "basementModes": [["貼地界線", "boundary"], ["同地面層", "sameAsGround"], ["退縮（填右邊距離）", "setback"]]}</script>
+<script>
+(function () {
+'use strict';
+const SCHEMA = JSON.parse(document.getElementById('schema').textContent);
+const app = document.getElementById('app');
+// 嵌在 AIAS 網站 A12 頁（同網域 iframe，網址帶 ?embed=aias）：送出交給上層頁面，結果與紀錄也由上層顯示。
+const PARAMS = new URLSearchParams(location.search);
+const EMBED = PARAMS.get('embed') === 'aias' && window.parent !== window;
+// 草稿存在瀏覽器裡；嵌在網站時每個會員各自一份（上層頁面給 draft＝會員代號雜湊），換人登入不會看到上一位的基地
+const DRAFT_KEY = !EMBED ? 'autoplan-site-draft-v1' : 'a12-site-draft-' + (/^[0-9a-f]{16,64}$/.test(PARAMS.get('draft') || '') ? PARAMS.get('draft') : 'anon');
+if (['dark', 'light'].includes(PARAMS.get('theme'))) document.documentElement.dataset.theme = PARAMS.get('theme');
+if (EMBED) document.querySelector('header.top').hidden = true;
+if (EMBED) {   // 跟著 AIAS 網站的主題：銀色／白色＝淺色，其他＝深色（同網域，可以直接讀上層 body）
+  const follow = () => { try { const t = window.parent.document.body.dataset.theme; if (t) document.documentElement.dataset.theme = ['silver', 'white'].includes(t) ? 'light' : 'dark'; } catch (e) { /* 不同網域時用網址參數 */ } };
+  follow();
+  try { new MutationObserver(follow).observe(window.parent.document.body, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) { /* 同上 */ }
+}
+
+// ---------- 小工具 ----------
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+const blank = v => v === undefined || v === null || String(v).trim() === '';
+const fmt = (n, d = 2) => Number.isFinite(n) ? n.toLocaleString('zh-TW', { maximumFractionDigits: d }) : '—';
+const pctStr = f => (typeof f === 'number' && Number.isFinite(f)) ? String(+(f * 100).toPrecision(12)) : '';
+function shoelace(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; } return a / 2; }
+
+// ---------- 範例（假設資料，不是任何真實案子） ----------
+function exampleState() {
+  return {
+    isExample: true, fromExample: true,   // fromExample：編輯過也還記得是從範例開始的
+    kv: { name: '範例：32 × 42 m 商業區辦公大樓', source: '範例資料（假設）', 'program.buildingType': '辦公', 'program.mode': '停車優先',
+          'basement.floorHeightsM.1F': '5', 'basement.floorHeightsM.typical': '4', 'basement.groundRaiseM': '0.5',
+          'tower.fallZone': '50 m 以上一次退', 'land.capRatio': '200', 'parking.source': '範例：辦公類級距', 'parking.extraCars': '0',
+          'parking.loading': '1', 'basement.maxFloors': '5', 'basement.entryEdge': '0',
+          'mepSurvey.askedOn': '', 'mepSurvey.hvac': 'VRV 多聯變頻', 'mepSurvey.generator': '屋頂', 'mepSurvey.passengerElevators': '3',
+          'mepSurvey.passengerDown': '1', 'mepSurvey.drainTransfer': '在 1F 天花板轉管' },
+    pts: [[0, 0], [32, 0], [32, 42], [0, 42]], offset: null,
+    edges: [
+      { kind: '主要面前道路', roadWidthM: '20', groundM: '3.64', arcade: true, upperM: '0', basementMode: '退縮（填右邊距離）', basementM: '0.5' },
+      { kind: '鄰地境界線', groundM: '3', basementMode: '退縮（填右邊距離）', basementM: '1' },
+      { kind: '鄰地境界線', groundM: '6', basementMode: '退縮（填右邊距離）', basementM: '1.5' },
+      { kind: '鄰地境界線', groundM: '3', basementMode: '退縮（填右邊距離）', basementM: '1' }],
+    survey: { askedOn: '', arcade: { ans: '有', m: '3.64' }, front: { ans: '沒有' }, rear: { ans: '有', m: '6', where: '北側' }, side: { ans: '有', m: '3', where: '東西兩側' }, all: { ans: '沒有' } },
+    parcels: [{ section: '範例段', number: '123-4', areaM2: '1344', zone: '第三種商業區', coverageRatio: '65', floorAreaRatio: '560', excavationRatio: '75', allowedUses: '辦公' }],
+    bonuses: [{ name: '危老重建獎勵（範例）', ratio: '30' }],
+    carTiers: [{ uptoM2: '2000', perM2: '100' }, { uptoM2: '4000', perM2: '150' }, { uptoM2: '10000', perM2: '200' }, { uptoM2: '', perM2: '250' }],
+    motoTiers: [{ uptoM2: '', perM2: '140' }],
+  };
+}
+// 從範例改成真實基地：只留使用者自己改過的「方案」欄位，範例的各邊、地籍、獎勵、停車級距、問卷全部清掉
+function leaveExample() {
+  const ex = exampleState().kv, st = emptyState();
+  for (const [k, v] of Object.entries(state.kv || {})) if (!blank(v) && v !== ex[k]) st.kv[k] = v;
+  return st;
+}
+function emptyState() {
+  return { isExample: false, kv: { 'program.buildingType': '辦公', 'program.mode': '停車優先' }, pts: [], offset: null, edges: [],
+           survey: { askedOn: '' }, parcels: [{}], bonuses: [], carTiers: [], motoTiers: [] };
+}
+let state;
+try { const d = localStorage.getItem(DRAFT_KEY); state = d ? JSON.parse(d) : exampleState(); } catch (e) { state = exampleState(); }
+let saveTimer = null;
+function touch() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(state)); } catch (e) { /* 只是草稿 */ } }, 400);
+  refresh();
+}
+
+// ---------- 欄位轉換（同 autoplan/template.py read） ----------
+function conv(raw, kind, options, where, errs, target) {
+  if (blank(raw) && kind !== 'bool') return undefined;
+  if (kind === 'bool' && typeof raw === 'boolean') return raw;
+  if (blank(raw)) return undefined;
+  const v = String(raw).trim();
+  if (kind === 'choice' || kind === 'bool') {
+    const o = (options || []).find(o => o[0] === v);
+    if (!o) { errs.push({ msg: `${where}：「${v}」不是選項`, target }); return undefined; }
+    return o[1] === null ? undefined : o[1];
+  }
+  if (kind === 'int' || kind === 'num' || kind === 'pct') {
+    const f = Number(v.replace(/[,%％]/g, ''));
+    if (!Number.isFinite(f)) { errs.push({ msg: `${where}：「${v}」要填數字`, target }); return undefined; }
+    if (kind === 'int' && !Number.isInteger(f)) { errs.push({ msg: `${where}：要填整數`, target }); return undefined; }
+    return kind === 'pct' ? parseFloat((f / 100).toPrecision(12)) : f;   // 64.1% → 0.641（不是 0.6409999999999999）
+  }
+  if (kind === 'list') return v.split(/[、,，;；]/).map(s => s.trim()).filter(Boolean);
+  return v;
+}
+function setPath(o, path, v) { const ks = path.split('.'); let d = o; for (const k of ks.slice(0, -1)) d = (d[k] = d[k] || {}); d[ks[ks.length - 1]] = v; }
+function getPath(o, path) { let d = o; for (const k of path.split('.')) { if (!d || typeof d !== 'object' || !(k in d)) return undefined; d = d[k]; } return d; }
+const KV_SECTIONS = { basic: '基本', far: '容積', park: '停車', mep: '核心機電', ref: '參考' };
+const colsOf = name => SCHEMA.tables[name].cols;
+
+function buildSpec(st) {
+  const spec = {}, errs = [];
+  for (const [sec, name] of Object.entries(KV_SECTIONS)) {
+    for (const f of SCHEMA.kv[name]) {
+      const id = 'kv-' + f.path.replace(/\./g, '_');
+      const v = conv(st.kv[f.path], f.kind, f.options, `${name}・${f.label}`, errs, id);
+      if (v === undefined && f.required) errs.push({ msg: `${name}・${f.label}：必填`, target: id, sec });
+      if (v !== undefined) setPath(spec, f.path, v);
+      else if (errs.length && errs[errs.length - 1].target === id) errs[errs.length - 1].sec = sec;
+    }
+  }
+  if (st.pts.length < 3) errs.push({ msg: '基地形狀：至少要 3 個點（匯入基地 JSON 或貼上座標）', target: 'siteTools', sec: 'site' });
+  else if (!siteSimple(st.pts)) errs.push({ msg: '基地形狀：基地線自己交叉或在一點相碰', target: 'siteTools', sec: 'site' });
+  else setPath(spec, 'site.polygon', st.pts.map(p => [p[0], p[1]]));
+  if (st.offset) setPath(spec, 'site.originOffset', st.offset);
+  const ecols = colsOf('各邊');
+  const kindOpt = ecols.find(c => c.key === 'kind').options, bOpt = SCHEMA.basementModes;
+  spec.edges = st.edges.map((e, i) => {
+    const w = `各邊・邊 ${i}`, t = k => `edge${i}-${k}`, push = (m, k) => errs.push({ msg: `${w}：${m}`, target: t(k), sec: 'edges' });
+    const d = {};
+    const kind = conv(e.kind, 'choice', kindOpt, w + ' 種類', errs, t('kind'));
+    if (kind === undefined) push('種類必填', 'kind'); else d.kind = kind;
+    for (const [k, lab] of [['roadWidthM', '路寬'], ['groundM', '1F 退縮']]) { const v = conv(e[k], 'num', null, `${w} ${lab}`, errs, t(k)); if (v !== undefined) d[k] = v; }
+    if (d.groundM === undefined) push('1F 退縮必填', 'groundM');
+    if (e.arcade) d.arcade = true;
+    const up = conv(e.upperM, 'num', null, `${w} 2F 以上退縮`, errs, t('upperM'));
+    if (up !== undefined) d.upperM = up; else if (e.arcade) push('有騎樓時 2F 以上退縮要填', 'upperM');
+    const tiers = [];
+    for (const [a, b] of [['t1a', 't1d'], ['t2a', 't2d']]) {
+      const ta = conv(e[a], 'num', null, `${w} 加退高度`, errs, t(a)), tb = conv(e[b], 'num', null, `${w} 加退`, errs, t(b));
+      if (ta !== undefined && tb !== undefined) tiers.push({ aboveM: ta, addM: tb });
+    }
+    if (tiers.length) d.tiers = tiers;
+    const mode = conv(e.basementMode, 'choice', bOpt, `${w} 地下室`, errs, t('basementMode'));
+    if (mode === undefined) push('地下室必填', 'basementMode');
+    else if (mode === 'setback') { const bm = conv(e.basementM, 'num', null, `${w} 地下室退縮`, errs, t('basementM')); if (bm === undefined) push('地下室選「退縮」要填距離', 'basementM'); else d.basement = { setbackM: bm }; }
+    else d.basement = mode;
+    return d;
+  });
+  const pcols = colsOf('地籍');
+  const parcels = [];
+  st.parcels.forEach((p, r) => {
+    if (pcols.every(c => blank(p[c.key]))) return;
+    const d = {};
+    for (const c of pcols) {
+      const id = `parcel${r}-${c.key}`;
+      const v = conv(p[c.key], c.kind, c.options, `地籍・第 ${r + 1} 筆 ${c.label}`, errs, id);
+      if (v === undefined && c.required) errs.push({ msg: `地籍・第 ${r + 1} 筆 ${c.label}：必填`, target: id, sec: 'land' });
+      if (v !== undefined) d[c.key] = c.key === 'number' || c.key === 'section' ? String(v) : v;
+    }
+    parcels.push(d);
+  });
+  if (!parcels.length) errs.push({ msg: '地籍：至少要一筆地號', target: 'parcel0-number', sec: 'land' });
+  setPath(spec, 'land.parcels', parcels);
+  const bons = [];
+  st.bonuses.forEach((b, r) => {
+    if (colsOf('容積獎勵').every(c => blank(b[c.key]))) return;
+    const d = {};
+    for (const c of colsOf('容積獎勵')) { const v = conv(b[c.key], c.kind, null, `容積獎勵・第 ${r + 1} 項 ${c.label}`, errs, `bonus${r}-${c.key}`); if (v !== undefined) d[c.key] = v; else if (c.required) errs.push({ msg: `容積獎勵・第 ${r + 1} 項 名稱必填`, target: `bonus${r}-${c.key}`, sec: 'far' }); }
+    bons.push(d);
+  });
+  if (bons.length) setPath(spec, 'land.bonuses', bons);
+  for (const [k, name, sec] of [['carTiers', '汽車級距', 'park'], ['motoTiers', '機車級距', 'park']]) {
+    const rows = [];
+    st[k].forEach((r, i) => {
+      if (blank(r.uptoM2) && blank(r.perM2)) return;
+      const up = conv(r.uptoM2, 'num', null, `${name}・第 ${i + 1} 級 樓地板到`, errs, `${k}${i}-uptoM2`);
+      const per = conv(r.perM2, 'num', null, `${name}・第 ${i + 1} 級 每幾 m²`, errs, `${k}${i}-perM2`);
+      if (per === undefined) errs.push({ msg: `${name}・第 ${i + 1} 級：每幾 m² 一輛必填`, target: `${k}${i}-perM2`, sec });
+      rows.push({ uptoM2: up === undefined ? null : up, perM2: per });
+    });
+    if (rows.length) setPath(spec, 'parking.' + k, rows);
+  }
+  const s = {};
+  if (!blank(st.survey.askedOn)) s.askedOn = st.survey.askedOn;
+  for (const [k, lab] of SCHEMA.survey) {
+    const q = st.survey[k] || {};
+    if (!q.ans) continue;
+    if (q.ans === '沒有') { s[k] = 'none'; continue; }
+    const m = conv(q.m, 'num', null, `退縮問卷・${lab} 距離`, errs, `sv-${k}-m`);
+    if (m === undefined) { errs.push({ msg: `退縮問卷・${lab}：回答「有」要填距離`, target: `sv-${k}-m`, sec: 'survey' }); continue; }
+    s[k] = blank(q.where) ? m : { m, where: String(q.where).trim() };
+  }
+  if (Object.keys(s).length) spec.setbackSurvey = s;
+  if (st.pts.length >= 3 && st.edges.length !== st.pts.length) errs.push({ msg: '各邊的數目要和基地的點數一樣', target: 'edges', sec: 'edges' });
+  for (const e of errs) if (!e.sec) e.sec = e.target.startsWith('edge') ? 'edges' : e.target.startsWith('parcel') ? 'land' : e.target.startsWith('bonus') ? 'far' : e.target.startsWith('sv-') ? 'survey' : (e.target.startsWith('carTiers') || e.target.startsWith('motoTiers')) ? 'park' : 'basic';
+  return { spec, errs };
+}
+
+// site.json → 表單狀態（匯入用）
+function stateFromSpec(spec) {
+  const st = emptyState();
+  const label = (opts, v) => { const o = (opts || []).find(o => o[1] === v); return o ? o[0] : (v === undefined ? '' : String(v)); };
+  for (const name of Object.values(KV_SECTIONS)) for (const f of SCHEMA.kv[name]) {
+    const v = getPath(spec, f.path);
+    if (v === undefined || v === null) continue;
+    st.kv[f.path] = (f.kind === 'choice' || f.kind === 'bool') ? label(f.options, v) : f.kind === 'pct' ? pctStr(v) : String(v);
+  }
+  st.pts = ((spec.site || {}).polygon || []).map(p => [Number(p[0]), Number(p[1])]);
+  st.offset = (spec.site || {}).originOffset || null;
+  const bLab = v => label(SCHEMA.basementModes, v);
+  st.edges = (spec.edges || []).map(e => {
+    const bs = e.basement, t = (e.tiers || []).concat([{}, {}]);
+    const s = v => v === undefined || v === null ? '' : String(v);
+    return { kind: e.kind || '', roadWidthM: s(e.roadWidthM), groundM: s(e.groundM), arcade: !!e.arcade, upperM: s(e.upperM),
+             basementMode: typeof bs === 'string' ? bLab(bs) : (bs && typeof bs === 'object') ? bLab('setback') : '', basementM: bs && typeof bs === 'object' ? s(bs.setbackM) : '',
+             t1a: s(t[0].aboveM), t1d: s(t[0].addM), t2a: s(t[1].aboveM), t2d: s(t[1].addM) };
+  });
+  const land = spec.land || {};
+  st.parcels = (land.parcels || []).map(p => { const d = {}; for (const c of colsOf('地籍')) { const v = p[c.key]; if (v === undefined || v === null) continue; d[c.key] = c.kind === 'pct' ? pctStr(v) : c.kind === 'list' ? (Array.isArray(v) ? v.join('、') : String(v)) : String(v); } return d; });
+  if (!st.parcels.length) st.parcels = [{}];
+  st.bonuses = (land.bonuses || []).map(b => ({ name: b.name || '', ratio: pctStr(b.ratio), addM2: b.addM2 === undefined ? '' : String(b.addM2) }));
+  for (const k of ['carTiers', 'motoTiers']) st[k] = (((spec.parking || {})[k]) || []).map(r => ({ uptoM2: r.uptoM2 === null || r.uptoM2 === undefined ? '' : String(r.uptoM2), perM2: String(r.perM2 ?? '') }));
+  const sv = spec.setbackSurvey || {};
+  st.survey = { askedOn: sv.askedOn || '' };
+  for (const [k] of SCHEMA.survey) {
+    const v = sv[k];
+    if (v === 'none') st.survey[k] = { ans: '沒有' };
+    else if (typeof v === 'number') st.survey[k] = { ans: '有', m: String(v) };
+    else if (v && typeof v === 'object') st.survey[k] = { ans: '有', m: String(v.m ?? ''), where: v.where || '' };
+  }
+  return st;
+}
+
+// ---------- 輸入元件 ----------
+function input(id, value, onchange, opts = {}) {
+  const e = h('input', { type: 'text', id, class: opts.num ? 'num' : null, inputmode: opts.num ? 'decimal' : null, placeholder: opts.placeholder || null, 'aria-label': opts.aria || null });
+  e.value = value ?? '';
+  e.addEventListener('input', () => { onchange(e.value); });
+  return e;
+}
+function select(id, value, options, onchange, emptyLabel) {
+  const e = h('select', { id, 'aria-label': null });
+  e.append(h('option', { value: '', text: emptyLabel || '（空白：用預設）' }));
+  for (const [lab] of options) e.append(h('option', { value: lab, text: lab }));
+  e.value = value ?? '';
+  e.addEventListener('change', () => onchange(e.value));
+  return e;
+}
+function withUnit(el, unit) { return h('div', { class: 'unit' }, el, unit ? h('span', { text: unit }) : null); }
+function unitOf(f) { if (f.kind === 'pct') return '%'; const m = /\s(m²|m)$/.exec(f.label) || /（(.)）$/.exec(f.label); return m ? m[1] : ''; }
+
+function kvBlock(name) {
+  const box = h('div', { class: 'kv' });
+  for (const f of SCHEMA.kv[name]) {
+    const id = 'kv-' + f.path.replace(/\./g, '_');
+    const label = f.label.replace(/\s(m²|m)$/, '');
+    box.append(h('label', { for: id }, label, f.required ? h('span', { class: 'req', text: '＊' }) : null));
+    let ctl;
+    const on = v => { state.kv[f.path] = v; touch(); };
+    if (f.kind === 'choice' || f.kind === 'bool') ctl = select(id, state.kv[f.path], f.options, on, f.required ? '（請選）' : '（空白：用預設）');
+    else if (f.kind === 'date') { ctl = h('input', { type: 'date', id }); ctl.value = state.kv[f.path] || ''; ctl.addEventListener('input', () => on(ctl.value)); }
+    else ctl = withUnit(input(id, state.kv[f.path], on, { num: ['num', 'int', 'pct'].includes(f.kind) }), unitOf(f));
+    box.append(h('div', {}, ctl, f.note ? h('div', { class: 'hint', text: f.note }) : null));
+  }
+  return box;
+}
+
+// ---------- 基地圖 ----------
+function planSvg(pts, edges, ghost) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  const W = 520, H = 400, pad = 46;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('role', 'img');
+  const all = (ghost || []).concat(pts);
+  const mk = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  if (all.length < 2) { mk('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 14 }, '匯入基地 JSON 或貼上座標後，基地形狀會畫在這裡'); svg.setAttribute('aria-label', '尚無基地形狀'); return svg; }
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const s = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1e-6), (H - 2 * pad) / Math.max(y1 - y0, 1e-6));
+  const ox = (W - s * (x1 - x0)) / 2, oy = (H - s * (y1 - y0)) / 2;
+  const X = x => ox + (x - x0) * s, Y = y => H - (oy + (y - y0) * s);
+  if (ghost && ghost.length > 2) mk('polygon', { points: ghost.map(p => `${X(p[0])},${Y(p[1])}`).join(' '), fill: 'none', stroke: 'var(--focus)', 'stroke-width': 2, 'stroke-dasharray': '5 4' });
+  if (pts.length > 2) {
+    mk('polygon', { points: pts.map(p => `${X(p[0])},${Y(p[1])}`).join(' '), fill: 'var(--surface)', stroke: 'none' });
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length], e = edges[i] || {};
+      const road = /道路/.test(e.kind || '');
+      const line = mk('line', { x1: X(p[0]), y1: Y(p[1]), x2: X(q[0]), y2: Y(q[1]), stroke: road ? 'var(--road)' : 'var(--accent)', 'stroke-width': road ? 5 : 2, 'stroke-dasharray': road ? '' : '10 3 2 3' });
+      line.setAttribute('aria-hidden', 'true');
+      const hit = mk('line', { x1: X(p[0]), y1: Y(p[1]), x2: X(q[0]), y2: Y(q[1]), stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer' });
+      hit.addEventListener('click', () => jumpEdge(i));
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      let nx = mx - cx, ny = my - cy; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const tx = X(mx) + nx * 18, ty = Y(my) - ny * 18;
+      const lab = mk('text', { x: tx, y: ty + 4, 'text-anchor': 'middle', 'font-size': 12, 'font-family': 'var(--mono)', fill: road ? 'var(--road)' : 'var(--accent)', style: 'cursor:pointer', 'font-weight': 600 }, `邊 ${i}` + (road && e.roadWidthM ? ` · ${e.roadWidthM} m 路` : ''));
+      lab.addEventListener('click', () => jumpEdge(i));
+    });
+    pts.forEach((p, i) => { mk('circle', { cx: X(p[0]), cy: Y(p[1]), r: 3.2, fill: 'var(--ink)' }); mk('text', { x: X(p[0]) + 5, y: Y(p[1]) - 5, 'font-size': 10, 'font-family': 'var(--mono)', fill: 'var(--muted)' }, String(i)); });
+    svg.setAttribute('aria-label', `基地 ${pts.length} 個點，面積約 ${fmt(Math.abs(shoelace(pts)), 1)} 平方公尺`);
+  }
+  return svg;
+}
+function jumpEdge(i) { const e = document.getElementById('edge-card-' + i); if (!e) return; e.scrollIntoView({ block: 'center' }); e.classList.add('flash'); setTimeout(() => e.classList.remove('flash'), 1200); const f = e.querySelector('select, input'); if (f) f.focus({ preventScroll: true }); }
+
+// ---------- 匯入「基地與地籍」頁的 JSON ----------
+// 「基地與地籍」頁產出的 JSON（kind: 'autoplan-site'）→ 主表單要的基地點、平移量、地籍表。
+// 純函式：主表單（build.py 內嵌）與 node 測試共用。
+function siteNo(s) {
+  if (s === undefined || s === null) return '';
+  const t = String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐—–]/g, '-').replace(/\s|地號/g, '');
+  const m = /^0*(\d+)(?:-0*(\d+))?$/.exec(t);
+  return m ? (m[2] ? `${m[1]}-${m[2]}` : m[1]) : t;
+}
+function siteArea(P) { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; }
+function siteSimple(P) {   // 邊不交叉、不在點上相碰（和基地與地籍頁的 isSimple 同規則）
+  const n = P.length, e = 1e-9, cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const on = (a, b, c) => Math.min(a[0], b[0]) - e <= c[0] && c[0] <= Math.max(a[0], b[0]) + e && Math.min(a[1], b[1]) - e <= c[1] && c[1] <= Math.max(a[1], b[1]) + e;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    const a = P[i], b = P[(i + 1) % n], c = P[j], d = P[(j + 1) % n], d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d);
+    if (((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e))) return false;
+    if ((Math.abs(d1) <= e && on(c, d, a)) || (Math.abs(d2) <= e && on(c, d, b)) || (Math.abs(d3) <= e && on(a, b, c)) || (Math.abs(d4) <= e && on(a, b, d))) return false;
+  }
+  return n >= 3 && siteArea(P) > 1e-9;
+}
+const secSame = (a, b) => String(a || '').replace(/段/g, '').trim() === String(b || '').replace(/段/g, '').trim();
+function siteJsonToForm(j, oldParcels) {
+  if (!j || typeof j !== 'object' || j.kind !== 'autoplan-site') throw new Error('這不是「基地與地籍」頁產出的 JSON');
+  if (j.version !== 1) throw new Error(`不認得的版本 ${j.version}，請用新版「基地與地籍」頁重新產出`);
+  const raw = (j.site || {}).pts;
+  const num = v => typeof v === 'number' && Number.isFinite(v);   // 不接受 null、""、字串（Number(null) 會變 0）
+  if (!Array.isArray(raw) || raw.length < 3 || raw.some(q => !Array.isArray(q) || !num(q[0]) || !num(q[1]))) throw new Error('JSON 裡的基地線少於 3 點或有非數字');
+  const pts = raw.map(q => [q[0], q[1]]);
+  if (!siteSimple(pts)) throw new Error('JSON 裡的基地線自己交叉或在一點相碰');
+  const off = Array.isArray(j.offsetM) && j.offsetM.length === 2 && j.offsetM.every(Number.isFinite) ? [j.offsetM[0], j.offsetM[1]] : null;
+  const blank = v => v === undefined || v === null || String(v).trim() === '';
+  let ls = '';   // 舊表的地段空白＝沿用上一列；每筆舊資料只能被沿用一次
+  const old = (oldParcels || []).filter(p => p && Object.values(p).some(v => !blank(v))).map(p => { if (!blank(p.section)) ls = String(p.section).trim(); return Object.assign({}, p, { section: blank(p.section) ? ls : p.section }); });
+  const taken = new Set();
+  const rows = (j.parcels || []).filter(p => p && !blank(p.number));
+  if (!rows.length) throw new Error('JSON 裡沒有地號');
+  let sec = '';
+  const parcels = rows.map(p => {
+    if (!blank(p.section)) sec = String(p.section).trim();
+    const no = siteNo(p.number), same = old.filter(o => !taken.has(o) && siteNo(o.number) === no);
+    let keep = sec ? same.find(o => !blank(o.section) && secSame(o.section, sec)) : null;   // 先找地段相同的
+    if (!keep) { const loose = same.filter(o => blank(o.section) || !sec); if (loose.length === 1 && old.filter(o => siteNo(o.number) === no).length === 1) keep = loose[0]; }   // 缺地段時只有唯一候選才沿用
+    keep = keep || {}; if (keep.number !== undefined) taken.add(keep);
+    const d = Object.assign({}, keep, { number: no, areaM2: blank(p.areaM2) ? '' : String(p.areaM2) });
+    if (sec) d.section = sec;
+    if (!blank(p.zone)) d.zone = String(p.zone).trim();
+    return d;
+  });
+  const warn = [];
+  const bad = rows.filter(p => p.status && p.status !== 'ok');
+  if (bad.length) warn.push(`有 ${bad.length} 筆在「基地與地籍」頁沒對上：${bad.map(p => `${siteNo(p.number)}（${p.status === 'missing' ? '圖上找不到' : p.status === 'noarea' ? '沒填登記面積' : `差 ${p.diffPct > 0 ? '+' : ''}${p.diffPct}%`}）`).join('、')}`);
+  // 面積自己算：基地用收到的點、登記合計用收到的各筆（不信檔案裡寫的 totals）
+  const siteM2 = siteArea(pts), regM2 = parcels.reduce((a, p) => a + (Number(p.areaM2) > 0 ? Number(p.areaM2) : 0), 0);
+  if (regM2 > 0 && Math.abs(siteM2 / regM2 - 1) > 0.03 + 1e-9) warn.push(`基地面積 ${siteM2.toFixed(2)} m² 和登記合計 ${regM2.toFixed(2)} m² 差超過 3%`);
+  const gone = old.filter(o => !blank(o.number) && !taken.has(o) && !parcels.some(p => p.number === siteNo(o.number) && !blank(p.section) && secSame(o.section, p.section))).map(o => (o.section ? o.section + ' ' : '') + o.number);
+  const info = [];
+  if (gone.length) info.push(`原本地籍表的 ${gone.join('、')} 不在 JSON 裡，已拿掉`);
+  const kept = parcels.filter(p => !blank(p.coverageRatio) || !blank(p.floorAreaRatio)).length;
+  return { pts, siteM2, regM2, offset: off, parcels, source: `基地與地籍頁（${j.source || '未註明'}）` + (j.rescale && Math.abs(j.rescale - 1) > 1e-9 ? '，已依登記面積等比縮放' : ''), warn, info, kept };
+}
+
+
+
+// ---------- 版面 ----------
+const SECTIONS = [['basic', '方案'], ['site', '基地形狀'], ['edges', '各邊'], ['survey', '退縮問卷'], ['land', '地籍'], ['far', '容積'], ['park', '停車'], ['mep', '核心機電'], ['ref', '參考'], ['submit', '檢查與送出'], ['results', '送出紀錄']].filter(([id]) => !(EMBED && id === 'results'));
+function card(id, no, title, lead, ...body) { return h('section', { class: 'card', id: 's-' + id }, h('h2', {}, h('span', { class: 'no', text: no }), title), lead ? h('p', { class: 'lead', text: lead }) : null, ...body); }
+
+function render() {
+  app.replaceChildren();
+  document.getElementById('exampleBanner').hidden = !state.isExample;
+  const nav = document.getElementById('nav'); nav.replaceChildren();
+  SECTIONS.forEach(([id, t]) => nav.append(h('a', { href: '#s-' + id, id: 'nav-' + id }, h('span', { class: 'dot' }), t)));
+  app.append(card('basic', '01', '方案', '名稱、樓高、落物曲線做法與核心範本。空白的格子用程式預設，旁邊的灰字有寫預設是什麼。', kvBlock('基本')));
+  app.append(siteCard());
+  app.append(edgesCard());
+  app.append(surveyCard());
+  app.append(landCard());
+  app.append(card('far', '06', '容積', '上限倍率、容積移轉與獎勵。比例都是基準容積的百分比。', kvBlock('容積'), h('h3', { style: 'font-size:1rem;margin:16px 0 0', text: '容積獎勵' }), rowsTable('bonuses', '容積獎勵', 'bonus', '新增一項獎勵')));
+  app.append(card('park', '07', '停車', '地方土管的停車級距、地下室與坡道。級距表最後一級的「樓地板到」留空＝以上全部。', kvBlock('停車'),
+    h('h3', { style: 'font-size:1rem;margin:16px 0 0', text: '汽車級距' }), rowsTable('carTiers', '汽車級距', 'carTiers', '新增一級'),
+    h('h3', { style: 'font-size:1rem;margin:16px 0 0', text: '機車級距' }), rowsTable('motoTiers', '機車級距', 'motoTiers', '新增一級')));
+  app.append(card('mep', '08', '核心機電', '排核心之前要先問的六項：空調、發電機、客梯、廁所、排水轉管。', kvBlock('核心機電')));
+  const ref = card('ref', '09', '參考（選填）', '實際案例的數字，只拿來和程式結果比較，不影響排法。');
+  const det = h('details', {}, h('summary', { text: '展開填寫' }), kvBlock('參考'));
+  if (SCHEMA.kv['參考'].some(f => !blank(state.kv[f.path]))) det.open = true;
+  ref.append(det);
+  app.append(ref);
+  app.append(submitCard());
+  if (!EMBED) app.append(resultsCard());
+  refresh();
+}
+
+function siteCard() {
+  const c = card('site', '02', '基地形狀', '基地範圍先在「基地與地籍」頁做好（DXF、地籍截圖或座標，並對過登記面積），再匯入它產出的 JSON：基地線、平移量和地籍表會一起帶進來。也可以直接貼座標。點號、邊號從 0 開始：邊 i 是點 i 到點 i+1，和報告裡的「邊 3」一致。');
+  const tools = h('div', { class: 'row', id: 'siteTools', tabindex: '-1' });
+  const file = h('input', { type: 'file', accept: '.json,application/json', id: 'siteJsonFile', hidden: true });
+  file.addEventListener('change', async () => {
+    const f = file.files[0]; if (!f) return;
+    file.value = '';
+    let r;
+    const exa = state.isExample || state.fromExample;
+    try { r = siteJsonToForm(JSON.parse(await f.text()), exa ? [] : state.parcels); } catch (e) { state.siteMsg = { bad: true, lines: ['匯入失敗：' + (e instanceof SyntaxError ? '檔案不是 JSON' : e.message)] }; render(); return; }
+    if (exa) state = leaveExample();   // 從範例匯入真實基地：範例的各邊、獎勵、停車級距都不能留
+    state.parcels = r.parcels;
+    if (blank(state.kv.source) || /^基地與地籍頁/.test(state.kv.source)) state.kv.source = r.source;
+    state.siteMsg = { bad: r.warn.some(t => !/^基地面積/.test(t)), lines: [`已匯入 ${f.name}：基地 ${r.pts.length} 個點、圖形面積 ${fmt(Math.abs(shoelace(r.pts)), 2)} m²，地籍 ${r.parcels.length} 筆` + (r.kept ? `（${r.kept} 筆沿用原本的建蔽率、容積率）` : '') + '。', ...r.warn.filter(t => !/^基地面積/.test(t)), ...r.info, '接著到「各邊」設定每條邊，到「地籍」補建蔽率、容積率。'] };
+    setPoints(r.pts, r.offset);
+  });
+  tools.append(h('button', { type: 'button', class: 'primary', onclick: () => file.click() }, '匯入基地 JSON'), file,
+    h('a', { class: 'btn', href: 'site-parcels.html', target: '_blank', rel: 'noopener' }, '開啟「基地與地籍」頁'),
+    h('button', { type: 'button', onclick: () => { const t = document.getElementById('ptsText'); t.closest('details').open = true; t.focus(); } }, '貼上座標'));
+  const sm = state.siteMsg, live = siteAreaCheck();
+  const msg = h('div', { class: 'note' + ((sm && sm.bad) || live ? ' s-FAIL' : ''), id: 'siteMsg', 'aria-live': 'polite' }, ...(sm ? sm.lines.map(t => h('div', { text: t })) : []), h('div', { id: 'siteLive', text: live || '' }));
+  const left = h('div', {}, tools, msg);
+  const ta = h('textarea', { id: 'ptsText', 'aria-label': '座標，每行 x, y' });
+  ta.value = state.pts.map(p => `${+p[0].toFixed(4)}, ${+p[1].toFixed(4)}`).join('\n');
+  const apply = h('button', { type: 'button', class: 'small', onclick: () => {
+    const pts = [], bad = [];
+    ta.value.split(/\r?\n/).forEach((line, i) => { if (!line.trim()) return; const m = line.split(/[\s,，;；\t]+/).filter(Boolean).map(Number); if (m.length < 2 || !Number.isFinite(m[0]) || !Number.isFinite(m[1])) bad.push(i + 1); else pts.push([m[0], m[1]]); });
+    const pm = document.getElementById('ptsMsg');
+    if (bad.length) { pm.textContent = `第 ${bad.join('、')} 行不是「x, y」`; return; }
+    if (pts.length < 3) { pm.textContent = '至少要 3 個點'; return; }
+    if (!siteSimple(pts)) { pm.textContent = '這些點連起來會自己交叉（或有重複點），請檢查順序'; return; }
+    const abs = pts.some(q => Math.abs(q[0]) > 1e5 || Math.abs(q[1]) > 1e5);   // 貼的是 TWD97 大座標：不再加平移量
+    if (state.isExample || state.fromExample) state = leaveExample();
+    const off = abs ? null : state.offset;
+    state.siteMsg = { bad: false, lines: [`已套用 ${pts.length} 個點（貼上座標）` + (off ? '，沿用原本的平移量' : '')] };
+    setPoints(pts, off);
+  } }, '套用座標');
+  left.append(h('details', { open: state.pts.length > 0 && !state.siteMsg ? true : null }, h('summary', { text: '座標（每行 x, y，公尺）' }), ta, h('div', { class: 'row', style: 'margin-top:6px' }, apply, h('span', { class: 'note', id: 'ptsMsg', 'aria-live': 'polite' }))));
+  left.append(h('div', { class: 'note', id: 'siteInfo' }));
+  c.append(h('div', { class: 'site-layout' }, left, h('div', { class: 'plan', id: 'planBox' })));
+  setTimeout(drawPlan, 0);
+  return c;
+}
+// 基地面積對登記合計（重新整理、改地籍表之後也會重算）
+function siteAreaCheck() {
+  if (state.pts.length < 3) return null;
+  const n = v => Number(String(v ?? '').replace(/[,，\s]/g, ''));   // 1,500 也要算
+  const reg = (state.parcels || []).reduce((a, p) => a + (n(p.areaM2) > 0 ? n(p.areaM2) : 0), 0);
+  if (!(reg > 0)) return null;
+  const site = Math.abs(shoelace(state.pts)), d = site / reg - 1;
+  return Math.abs(d) > 0.03 + 1e-9 ? `基地圖形面積 ${fmt(site, 2)} m² 和地籍表登記合計 ${fmt(reg, 2)} m² 差 ${d > 0 ? '+' : ''}${(d * 100).toFixed(2)}%（超過 3%）` : null;
+}
+// 新的點換了起點或方向時，各邊設定要跟著原來那條邊走（用兩端點的實際座標對）；對不上的邊清空
+function matchEdges(oldPts, oldOff, newPts, newOff) {
+  const A = (P, o) => P.map(q => [q[0] + (o ? o[0] : 0), q[1] + (o ? o[1] : 0)]), O = A(oldPts || [], oldOff), N = A(newPts, newOff);
+  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.01;
+  return N.map((p, i) => { const q = N[(i + 1) % N.length]; for (let k = 0; k < O.length; k++) { const a = O[k], b = O[(k + 1) % O.length]; if ((same(a, p) && same(b, q)) || (same(a, q) && same(b, p))) return k; } return -1; });
+}
+function setPoints(pts, off) {
+  const m = matchEdges(state.pts, state.offset, pts, off), old = state.edges || [];
+  state.edges = pts.map((_, i) => m[i] >= 0 && old[m[i]] ? old[m[i]] : { kind: '鄰地境界線', groundM: '', basementMode: '貼地界線' });
+  for (const key of ['basement.orientEdge', 'basement.entryEdge']) {   // 邊號欄位跟著換；對不到就清掉
+    const v = state.kv[key]; if (blank(v)) continue;
+    const i = m.indexOf(Number(v)); state.kv[key] = i >= 0 ? String(i) : '';
+  }
+  state.pts = pts; state.offset = off; state.isExample = false;
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(state)); } catch (e) { /* 草稿 */ }
+  render();
+  document.getElementById('s-site').scrollIntoView({ block: 'start' });
+}
+function drawPlan() {
+  const box = document.getElementById('planBox'); if (!box) return;
+  box.replaceChildren(planSvg(state.pts, state.edges, null),
+    h('div', { class: 'cap' }, h('span', {}, h('span', { class: 'sw', style: 'background:var(--road)' }), '道路'), h('span', {}, h('span', { class: 'sw', style: 'background:var(--accent)' }), '鄰地境界線'), h('span', { text: '點一條邊，跳到它的設定' })));
+  const info = document.getElementById('siteInfo');
+  if (info) info.textContent = state.pts.length >= 3 ? `${state.pts.length} 個點，圖形面積 ${fmt(Math.abs(shoelace(state.pts)), 2)} m²` + (state.offset ? `；已平移 (${fmt(state.offset[0], 3)}, ${fmt(state.offset[1], 3)})` : '') : '';
+}
+
+function edgesCard() {
+  const c = card('edges', '03', '各邊', '每條邊是道路還是鄰地、路寬、1F／2F 以上／地下室退縮。有騎樓時 2F 以上退縮一定要填；沒騎樓時 2F 以上留空＝同 1F。依高度加退（高度比、斜線）沒有就留空。');
+  if (!state.pts.length) { c.append(h('p', { class: 'note', text: '先在「基地形狀」匯入基地 JSON 或貼上座標，這裡會照點數列出每一條邊。' })); return c; }
+  const wrap = h('div', { class: 'edges', id: 'edges', tabindex: '-1' });
+  const cols = colsOf('各邊'), kindOpt = cols.find(x => x.key === 'kind').options;
+  state.edges.forEach((e, i) => {
+    const p = state.pts[i], q = state.pts[(i + 1) % state.pts.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const id = k => `edge${i}-${k}`, on = k => v => { e[k] = v; state.isExample = false; touch(); if (k === 'kind' || k === 'roadWidthM') drawPlan(); };
+    const f = (k, lab, ctl) => h('div', { class: 'f' }, h('label', { for: id(k), text: lab }), ctl);
+    const arc = h('input', { type: 'checkbox', id: id('arcade') }); arc.checked = !!e.arcade;
+    arc.addEventListener('change', () => { e.arcade = arc.checked; state.isExample = false; touch(); });
+    wrap.append(h('div', { class: 'edge', id: 'edge-card-' + i },
+      h('div', { class: 'head' }, h('span', { text: `邊 ${i}（點 ${i} → 點 ${(i + 1) % state.pts.length}）` }), h('span', { class: 'len', text: `長 ${fmt(len, 2)} m` })),
+      f('kind', '種類＊', select(id('kind'), e.kind, kindOpt, on('kind'), '（請選）')),
+      f('roadWidthM', '路寬 m（道路才填）', input(id('roadWidthM'), e.roadWidthM, on('roadWidthM'), { num: true })),
+      f('groundM', '1F 退縮 m＊', input(id('groundM'), e.groundM, on('groundM'), { num: true })),
+      h('div', { class: 'chk' }, arc, h('label', { for: id('arcade'), text: '有騎樓' })),
+      f('upperM', '2F 以上退縮 m', input(id('upperM'), e.upperM, on('upperM'), { num: true, placeholder: '空白＝同 1F' })),
+      f('basementMode', '地下室＊', select(id('basementMode'), e.basementMode, SCHEMA.basementModes, on('basementMode'), '（請選）')),
+      f('basementM', '地下室退縮 m', input(id('basementM'), e.basementM, on('basementM'), { num: true })),
+      f('t1a', '加退起算高度 m', input(id('t1a'), e.t1a, on('t1a'), { num: true })),
+      f('t1d', '加退 m', input(id('t1d'), e.t1d, on('t1d'), { num: true })),
+      f('t2a', '第二段起算高度 m', input(id('t2a'), e.t2a, on('t2a'), { num: true })),
+      f('t2d', '第二段加退 m', input(id('t2d'), e.t2d, on('t2d'), { num: true }))));
+  });
+  c.append(wrap);
+  return c;
+}
+
+function surveyCard() {
+  const c = card('survey', '04', '退縮問卷', '繪製方案前一定要問的五項。各邊的實際數字填在「各邊」，程式會核對騎樓、前院和主要面前道路的邊是否一致。');
+  const d = h('input', { type: 'date', id: 'sv-asked' }); d.value = state.survey.askedOn || '';
+  d.addEventListener('input', () => { state.survey.askedOn = d.value; touch(); });
+  c.append(h('div', { class: 'row' }, h('label', { for: 'sv-asked', text: '詢問日期' }), d));
+  const box = h('div', { class: 'survey', style: 'margin-top:10px' });
+  for (const [k, lab] of SCHEMA.survey) {
+    const q = state.survey[k] = state.survey[k] || {};
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': lab });
+    const m = input(`sv-${k}-m`, q.m, v => { q.m = v; touch(); }, { num: true, placeholder: '距離 m', aria: lab + ' 距離' });
+    const w = input(`sv-${k}-w`, q.where, v => { q.where = v; touch(); }, { placeholder: '位置說明（選填）', aria: lab + ' 位置' });
+    w.classList.add('where');
+    const sync = () => { for (const b of seg.children) b.setAttribute('aria-pressed', String(b.textContent === q.ans)); m.disabled = w.disabled = q.ans !== '有'; };
+    for (const a of ['沒有', '有']) seg.append(h('button', { type: 'button', onclick: () => { q.ans = q.ans === a ? '' : a; sync(); state.isExample = false; touch(); } }, a));
+    sync();
+    box.append(h('div', { class: 'q' }, h('span', { text: lab }), seg, m, w));
+  }
+  c.append(box);
+  return c;
+}
+
+function rowsTable(key, tname, idp, addLabel) {
+  const cols = colsOf(tname);
+  const wrap = h('div', {});
+  const tb = h('table', { class: 'grid' });
+  tb.append(h('thead', {}, h('tr', {}, cols.map(c => h('th', { text: c.label + (c.required ? '＊' : '') + (c.kind === 'pct' ? '（%）' : '') })), h('th', {}))));
+  const body = h('tbody', {});
+  state[key].forEach((r, i) => {
+    const tr = h('tr', {});
+    for (const c of cols) {
+      const id = `${idp}${i}-${c.key}`;
+      tr.append(h('td', {}, input(id, r[c.key], v => { r[c.key] = v; state.isExample = false; touch(); }, { num: ['num', 'int', 'pct'].includes(c.kind), aria: c.label })));
+    }
+    tr.append(h('td', {}, h('button', { type: 'button', class: 'small ghost', 'aria-label': '刪除這列', onclick: () => { state[key].splice(i, 1); state.isExample = false; touch(); render(); } }, '刪除')));
+    body.append(tr);
+  });
+  tb.append(body);
+  wrap.append(h('div', { class: 'tbl-wrap' }, tb), h('button', { type: 'button', class: 'small', style: 'margin-top:6px', onclick: () => { state[key].push({}); touch(); render(); } }, addLabel));
+  return wrap;
+}
+function landCard() {
+  return card('land', '05', '地籍', '每筆地號一列，以謄本為準。建蔽率、容積率、開挖率填百分比；允許用途用「、」分開。', rowsTable('parcels', '地籍', 'parcel', '新增一筆地號'));
+}
+
+// ---------- 檢查與送出 ----------
+let db = null, user = null, downloads = null, lastSpec = null;
+function submitCard() {
+  const c = card('submit', '10', '檢查與送出', '送出前會先檢查必填與格式。送出後排隊計算，一案約 1–2 分鐘；檢核表會同時列出「未檢核」項目，結果僅供初步評估。');
+  c.append(h('div', { id: 'checkBox', 'aria-live': 'polite' }));
+  c.append(h('div', { class: 'row', style: 'margin-top:12px' },
+    h('button', { type: 'button', class: 'primary', id: 'sendBtn', onclick: send }, '開始排平面'),
+    h('button', { type: 'button', id: 'dlBtn', onclick: download }, '下載 site.json'),
+    h('button', { type: 'button', onclick: () => document.getElementById('jsonFile').click() }, '匯入 site.json'),
+    (() => { const f = h('input', { type: 'file', accept: '.json', id: 'jsonFile', hidden: true }); f.addEventListener('change', async () => { const x = f.files[0]; if (!x) return; try { const j = JSON.parse(await x.text());
+      if (j && j.kind === 'autoplan-site') throw new Error('這是「基地與地籍」頁的基地 JSON，請到「02 基地形狀」按「匯入基地 JSON」');
+      if (!j || typeof j !== 'object' || !j.site || !Array.isArray(j.site.polygon) || j.site.polygon.length < 3) throw new Error('不是 site.json（沒有 site.polygon）');
+      const pg = j.site.polygon;
+      if (pg.some(q => !Array.isArray(q) || typeof q[0] !== 'number' || typeof q[1] !== 'number' || !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) throw new Error('site.polygon 有非數字的點');
+      if (!siteSimple(pg)) throw new Error('site.polygon 自己交叉或在一點相碰');
+      if (Array.isArray(j.edges) && j.edges.length !== pg.length) throw new Error(`site.polygon 有 ${pg.length} 個點，edges 卻有 ${j.edges.length} 條`);
+      const ns = stateFromSpec(j); state = ns; touch(); render(); document.getElementById('sendMsg').textContent = `已匯入 ${x.name}`; } catch (e) { document.getElementById('sendMsg').textContent = '讀不了這個 JSON（原本的資料沒動）：' + (e instanceof SyntaxError ? '檔案不是 JSON' : e.message); } f.value = ''; }); return f; })()));
+  c.append(h('p', { class: 'note', id: 'sendMsg', 'aria-live': 'polite' }));
+  c.append(h('details', {}, h('summary', { text: '看程式會收到的 site.json' }), h('pre', { class: 'json', id: 'jsonPre' })));
+  return c;
+}
+function refresh() {
+  const sl = document.getElementById('siteLive'); if (sl) { const t = siteAreaCheck(); sl.textContent = t || ''; sl.parentElement.classList.toggle('s-FAIL', !!t || !!(state.siteMsg && state.siteMsg.bad)); }
+  const { spec, errs } = buildSpec(state);
+  lastSpec = errs.length ? null : spec;
+  document.querySelectorAll('.bad-field').forEach(e => e.classList.remove('bad-field'));
+  for (const e of errs) { const el = document.getElementById(e.target); if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT')) el.classList.add('bad-field'); }
+  const bad = new Set(errs.map(e => e.sec));
+  for (const [id] of SECTIONS) { const a = document.getElementById('nav-' + id); if (!a) continue; a.classList.toggle('err', bad.has(id)); a.classList.toggle('ok', !bad.has(id) && !['submit', 'results', 'ref'].includes(id)); }
+  const box = document.getElementById('checkBox');
+  if (box) {
+    box.replaceChildren();
+    if (!errs.length) box.append(h('p', { class: 'okline', text: state.isExample ? '格式都對（目前是範例資料）。' : '格式都對，可以送出。' }));
+    else {
+      box.append(h('p', { text: `還有 ${errs.length} 個地方要處理：` }));
+      const ul = h('ul', { class: 'errs' });
+      errs.slice(0, 40).forEach(e => ul.append(h('li', {}, h('a', { href: '#' + e.target, onclick: ev => { ev.preventDefault(); const t = document.getElementById(e.target); if (t) { t.scrollIntoView({ block: 'center' }); if (t.focus) t.focus({ preventScroll: true }); } } }, e.msg))));
+      box.append(ul);
+    }
+  }
+  const pre = document.getElementById('jsonPre'); if (pre) pre.textContent = JSON.stringify(spec, null, 2);
+  const sb = document.getElementById('sendBtn'); if (sb) sb.disabled = !!errs.length || (!db && !EMBED) || embedBusy;
+  const dl = document.getElementById('dlBtn'); if (dl) dl.disabled = !!errs.length;
+}
+let embedBusy = false;
+function sendToHost() {   // 上層頁面負責登入、送出與排隊；這裡只交出 site.json，等它回覆
+  const msg = document.getElementById('sendMsg');
+  const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  embedBusy = true; refresh(); msg.textContent = '送出中…';
+  const done = text => { embedBusy = false; window.removeEventListener('message', onReply); clearTimeout(timer); msg.textContent = text; refresh(); };
+  const onReply = ev => { if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:submitted' || ev.data.id !== id) return; done(String(ev.data.message || '')); };
+  const timer = setTimeout(() => done('送出沒有回應，請到下方「我的 A12 任務」確認是否已送出。'), 75000);   // 上層頁面最多等 60 秒
+  window.addEventListener('message', onReply);
+  window.parent.postMessage({ type: 'a12:submit', id, spec: lastSpec, example: !!state.isExample }, location.origin);
+}
+async function send() {
+  const msg = document.getElementById('sendMsg');
+  if (lastSpec && EMBED && !embedBusy) return sendToHost();
+  if (!lastSpec || !db) return;
+  const btn = document.getElementById('sendBtn'); btn.disabled = true;
+  try {
+    const doc = { name: lastSpec.name, spec: lastSpec, createdAt: new Date().toISOString(), status: 'submitted', example: !!state.isExample };
+    const ref = await db.collection('submissions').add(doc);
+    msg.textContent = `已送出（編號 ${ref.id}），排隊計算中，結果會出現在下面。`;
+  } catch (e) {
+    msg.textContent = e && e.code === 'quota_exceeded' ? '送出的筆數到上限了，請先刪掉舊的。' : '送出失敗，請稍後再試。可以先按「下載 site.json」保留資料。';
+  } finally { btn.disabled = false; refresh(); }
+}
+async function download() {
+  if (!lastSpec) return;
+  const msg = document.getElementById('sendMsg');
+  if (!downloads) {   // 本機直接打開：用瀏覽器下載
+    const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(lastSpec, null, 2)], { type: 'application/json' })), download: (lastSpec.name || 'site').replace(/[\\/:*?"<>|]/g, '_') + '.json' });
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); msg.textContent = '已下載 site.json。'; return;
+  }
+  try { await downloads.save({ filename: (lastSpec.name || 'site').replace(/[\\/:*?"<>|]/g, '_') + '.json', data: JSON.stringify(lastSpec, null, 2) }); msg.textContent = '已下載 site.json。'; }
+  catch (e) { msg.textContent = e && e.code === 'declined' ? '取消下載。' : '這裡不能下載檔案：' + (e && e.message || e); }
+}
+
+// ---------- 送出紀錄 ----------
+let subs = [], subsState = 'loading';
+function resultsCard() {
+  const c = card('results', '11', '送出紀錄', '最近 20 筆。算完會顯示：檢核有沒有不合格、層數與面積、平面圖。');
+  c.append(h('div', { class: 'subs', id: 'subsBox' }));
+  setTimeout(renderSubs, 0);
+  return c;
+}
+const STATUS = { submitted: '排隊中', running: '計算中', done: '完成', error: '有問題' };
+function safeUrl(u) { return typeof u === 'string' && (u.startsWith('/_blob/') || u.startsWith('https://')) ? u : null; }
+function renderSubs() {
+  const box = document.getElementById('subsBox'); if (!box) return;
+  box.replaceChildren();
+  if (!db) { box.append(h('p', { class: 'note', text: subsState === 'nodb' ? '這個畫面不能讀取送出紀錄。可以先按「下載 site.json」保留資料。' : '連線中…' })); return; }
+  if (subsState === 'slow') box.append(h('p', { class: 'note', text: '送出紀錄還讀不到，可能是網路慢。' }));
+  if (!subs.length) { if (subsState !== 'loading') box.append(h('p', { class: 'note', text: '還沒有送出過。填好上面的資料，按「開始排平面」。' })); return; }
+  for (const d of subs) {
+    const st = String(d.status || 'submitted');
+    const s = h('div', { class: 'sub' });
+    s.append(h('div', { class: 'h' }, h('b', { text: String(d.name || '（未命名）') + (d.example ? '（範例）' : '') }), h('span', { class: 'pill ' + (STATUS[st] ? st : 'submitted'), text: STATUS[st] || st })),
+      h('div', { class: 'note', text: `送出 ${new Date(d.createdAt).toLocaleString('zh-TW')}　編號 ${d.id}` }));
+    if (d.message) s.append(h('p', { text: String(d.message) }));
+    const r = d.result;
+    if (r && typeof r === 'object') {
+      s.append(h('p', { style: 'margin:8px 0 0' }, h('b', { class: r.verdict === 'PASS' ? 's-PASS' : 's-FAIL', text: r.verdict === 'PASS' ? '全部合格' : '有不合格項目' }), r.ranAt ? h('span', { class: 'note', text: `　跑於 ${new Date(r.ranAt).toLocaleString('zh-TW')}` }) : null));
+      if (Array.isArray(r.fails) && r.fails.length) s.append(h('div', { class: 'chips' }, r.fails.map(f => h('span', { class: 'chip fail', text: String(f) }))));
+      if (r.summary && typeof r.summary === 'object') { const fx = h('div', { class: 'facts' }); for (const [k, v] of Object.entries(r.summary)) fx.append(h('div', { class: 'fact' }, h('b', { text: String(k) }), h('span', { text: String(v) }))); s.append(fx); }
+      if (Array.isArray(r.images) && r.images.length) { const sh = h('div', { class: 'shots' }); for (const im of r.images) { const u = safeUrl(im && im.url); if (u) sh.append(h('figure', {}, h('img', { src: u, alt: String(im.label || '結果圖'), loading: 'lazy' }), h('figcaption', { text: String(im.label || '') }))); } s.append(sh); }
+      if (Array.isArray(r.checks) && r.checks.length) {
+        const t = h('table', { class: 'checks' });
+        for (const x of r.checks) t.append(h('tr', {}, h('td', { class: 's s-' + String(x.status), text: String(x.status) }), h('td', { class: 's', text: String(x.id) }), h('td', {}, h('b', { text: String(x.name || '') }), '：' + String(x.detail || ''))));
+        s.append(h('details', {}, h('summary', { text: `全部檢核（${r.checks.length} 項）` }), h('div', { class: 'tbl-wrap' }, t)));
+      }
+    }
+    box.append(s);
+  }
+}
+
+// ---------- 啟動 ----------
+document.getElementById('clearBtn').addEventListener('click', ev => {
+  const b = ev.currentTarget;
+  if (b.dataset.armed) { state = emptyState(); try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* 草稿 */ } delete b.dataset.armed; b.textContent = '清除，從空白開始'; render(); return; }
+  b.dataset.armed = '1'; b.textContent = '再按一次確認清除'; setTimeout(() => { delete b.dataset.armed; b.textContent = '清除，從空白開始'; }, 4000);
+});
+render();
+window.__autoplanForm = { buildSpec, stateFromSpec, siteJsonToForm, get state() { return state; } };   // 驗證用（瀏覽器主控台），不影響頁面
+if (EMBED) {   // 上層頁面從「我的 A12 任務」帶回之前送出的資料
+  window.addEventListener('message', ev => {
+    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:load') return;
+    try { state = stateFromSpec(ev.data.spec); touch(); render(); document.getElementById('sendMsg').textContent = '已帶入之前送出的資料。'; document.getElementById('s-basic').scrollIntoView(); }
+    catch (e) { document.getElementById('sendMsg').textContent = '帶入失敗：資料格式不符。'; }
+  });
+  window.parent.postMessage({ type: 'a12:ready' }, location.origin);
+}
+(async () => {
+  try { downloads = await window.claude?.use?.('downloads'); } catch (e) { downloads = null; }
+  try { user = await window.claude?.use?.('user'); } catch (e) { user = null; }
+  try { db = await window.claude?.use?.('db'); } catch (e) { db = null; }
+  if (!db) { subsState = 'nodb'; renderSubs(); refresh(); return; }
+  const timer = setTimeout(() => { if (subsState === 'loading') { subsState = 'slow'; renderSubs(); } }, 10000);
+  db.collection('submissions').orderBy('createdAt', 'desc').limit(20).onSnapshot(snap => {
+    subs = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
+    if (!snap.metadata.fromCache) { clearTimeout(timer); subsState = 'ready'; }
+    renderSubs();
+  }, err => { clearTimeout(timer); subsState = 'error'; renderSubs(); });
+  refresh();
+})();
+})();
+</script>

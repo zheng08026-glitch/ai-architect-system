@@ -1,0 +1,73 @@
+/* A12-1 自動排平面-高層建築 (shadow DOM). Colours come from the workspace's custom properties, like A11. */
+:host { display: block; min-width: 0; container-type: inline-size; color: var(--text); }
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+.a12 { font: inherit; }
+.a12-access { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line-soft); color: var(--amber, #ffd27a); background: var(--accent-soft); }
+.a12-access p { flex: 1; margin: 0; }
+.a12-access button, .a12-secondary { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
+.a12-secondary:hover, .a12-access button:hover { border-color: var(--cyan); }
+.a12-secondary:disabled { opacity: .5; cursor: wait; }
+.a12-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; }
+.a12-work[inert] { opacity: .45; }
+.a12-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 14px; line-height: 1.6; }
+.a12-badge { flex: none; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--amber, #ffd27a); color: var(--amber, #ffd27a); font-size: 12px; font-weight: 700; }
+.a12-panel { min-width: 0; padding: 16px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 10px; }
+.a12 h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 16px; }
+.a12-step { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--cyan); color: #061b18; font-size: 12px; font-weight: 700; }
+.a12-form { display: block; width: 100%; height: min(78vh, 900px); min-height: 560px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+.a12-hint { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.a12-primary { width: 100%; min-height: 46px; padding: 10px 16px; border: 1px solid var(--cyan); border-radius: 8px; background: var(--cyan); color: #061b18; font: inherit; font-weight: 700; cursor: pointer; }
+.a12-primary:disabled { opacity: .6; cursor: wait; }
+.a12-msg { min-height: 1.4em; margin: 10px 0 0; color: var(--amber, #ffd27a); font-size: 14px; }
+.a12-empty { margin: 0; padding: 40px 12px; color: var(--muted); text-align: center; border: 1px dashed var(--line-soft); border-radius: 10px; }
+.a12-stage { margin: 0 0 10px; font-weight: 600; }
+.a12-bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.a12-bar span { display: block; height: 100%; width: 5%; background: var(--cyan); border-radius: inherit; transition: width .8s ease; }
+.a12-verdict { margin: 0 0 8px; font-size: 17px; font-weight: 700; }
+.a12-verdict.is-pass { color: var(--cyan); }
+.a12-verdict.is-fail { color: var(--amber, #ffd27a); }
+.a12-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.a12-count { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-soft); font-size: 13px; }
+.a12-count.is-FAIL { border-color: var(--amber, #ffd27a); color: var(--amber, #ffd27a); }
+.a12-count.is-UNCHECKED { border-style: dashed; }
+.a12-count.is-zero { border-color: var(--line-soft); color: var(--muted); }
+.a12-checks-head { margin: 0 0 8px; font-size: 15px; }
+.a12-checks details { margin-top: 12px; }
+.a12-summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 14px; font-size: 14px; }
+.a12-summary dt { color: var(--muted); }
+.a12-summary dd { margin: 0; overflow-wrap: anywhere; }
+.a12-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.a12-tab { font: inherit; font-size: 14px; padding: 6px 14px; border: 1px solid var(--line-soft); border-radius: 999px; background: transparent; color: var(--text); cursor: pointer; }
+.a12-tab[aria-selected="true"] { border-color: var(--cyan); background: var(--cyan); color: #061b18; font-weight: 700; }
+.a12-preview { margin: 0 0 14px; }
+.a12-preview img { display: block; width: 100%; max-height: 720px; object-fit: contain; border-radius: 8px; background: #fff; cursor: zoom-in; }
+.a12-preview figcaption { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.a12-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.a12-actions .a12-primary { grid-column: 1 / -1; }
+.a12-checks summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.a12-check-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.a12-check-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+.a12-check-table td { vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+.a12-check-status { white-space: nowrap; font-weight: 700; }
+.a12-check-id { white-space: nowrap; color: var(--muted); }
+.a12-check-detail { margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
+.is-FAIL .a12-check-status, .is-WARN .a12-check-status { color: var(--amber, #ffd27a); }
+.is-PASS .a12-check-status { color: var(--cyan); }
+.is-UNCHECKED .a12-check-status, .is-INFO .a12-check-status { color: var(--muted); }
+.a12-failed { margin: 0; padding: 14px; border-radius: 8px; background: var(--accent-soft); color: var(--amber, #ffd27a); line-height: 1.6; }
+.a12-history-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.a12-history-head h3 { margin: 0; }
+.a12-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 140px auto auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.a12-row-time { color: var(--muted); font-size: 13px; }
+.a12-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a12-row-status.is-completed { color: var(--cyan); }
+.a12-row-status.is-failed { color: var(--amber, #ffd27a); }
+.a12-row .a12-secondary { padding: 6px 10px; font-size: 13px; }
+@container (max-width: 640px) {
+  .a12-work { padding: 12px; }
+  .a12-actions { grid-template-columns: 1fr; }
+  .a12-row { grid-template-columns: 1fr auto auto; }
+  .a12-row-time, .a12-row-name { grid-column: 1 / -1; }
+  .a12-form { height: 75vh; min-height: 480px; }
+}
