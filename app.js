@@ -813,7 +813,32 @@ function renderMemberSummary(profileData = {}, usageData = {}) {
     <span>A1-A8 本月 ${a1A8Used}/${a1A8Limit}</span>
     <span>A9 本月 ${a9Used}/${a9Limit}</span>
     <span>A10 獨立額度 ${Number(a10Record.used || 0)}/${Number(a10Record.limit || 0)}${!a10Record.limit ? "（尚未開通）" : ""}</span>
+    ${freeUsageChips(usageData.free_usage)}
   `;
+}
+
+// A11 / A12 are free: they never touch the credit buckets, but members still see how often they used them.
+const FREE_USAGE_SYSTEMS = {
+  A11_PDF2DXF: {name: "A11-1 PDF 轉 DXF（免費）", short: "A11 PDF 轉 DXF"},
+  A12_AUTOPLAN: {name: "A12-1 自動排平面（測試中・免費）", short: "A12 自動排平面"},
+};
+
+function freeUsageRecords(records) {
+  return (Array.isArray(records) ? records : []).filter(record => FREE_USAGE_SYSTEMS[record?.system_id]);
+}
+
+function freeUsageChips(records) {
+  const month = new Date().toISOString().slice(0, 7); // same UTC month the dispatch uses
+  return freeUsageRecords(records)
+    .filter(record => record.period === month && Number(record.used) > 0)
+    .map(record => `<span>${FREE_USAGE_SYSTEMS[record.system_id].short} 本月 ${Number(record.used)} 次（免費）</span>`)
+    .join("");
+}
+
+function freeUsageText(record) {
+  const used = Number(record.used || 0), completed = Number(record.completed || 0), failed = Number(record.failed || 0);
+  const running = Math.max(0, used - completed - failed);
+  return `送出 ${used} 次：完成 ${completed}、失敗 ${failed}${running ? `、處理中 ${running}` : ""}・不扣額度`;
 }
 
 function renderMemberRecordPages(pager, count, label) {
@@ -844,9 +869,12 @@ function bindMemberRecordPages(pager, list) {
   });
 }
 
-function renderUsageList(records = []) {
+function renderUsageList(records = [], freeRecords = []) {
   if (!usageList) return;
-  records = Array.isArray(records) ? records.slice(0, 30) : [];
+  const paid = Array.isArray(records) ? records : [];
+  const free = freeUsageRecords(freeRecords).map(record => ({...record, free: true}));
+  // Newest period first; the sort is stable, so paid buckets keep their order and lead within a month.
+  records = [...paid, ...free].sort((a, b) => String(b.period || "").localeCompare(String(a.period || ""))).slice(0, 30);
   renderMemberRecordPages(usagePages, records.length, "使用紀錄");
   if (!records.length) {
     usageList.innerHTML = "<span>尚無用量紀錄。註冊會員每月 A1-A8 共用 15 次，A9 可用 3 次。</span>";
@@ -862,9 +890,12 @@ function renderUsageList(records = []) {
     .map(
       (record, index) => `
         <div class="record-item" ${index >= 10 ? "hidden" : ""}>
-          <strong>${bucketLabels[record.bucket] || record.bucket || "使用額度"}</strong>
-          <small>${record.used || 0}/${record.limit || 0}，剩餘 ${record.remaining ?? Math.max(0, (record.limit || 0) - (record.used || 0))}</small>
-          <small>${record.period || ""}</small>
+          ${record.free
+            ? `<strong>${escapeHtml(FREE_USAGE_SYSTEMS[record.system_id].name)}</strong>
+          <small>${escapeHtml(freeUsageText(record))}</small>`
+            : `<strong>${bucketLabels[record.bucket] || record.bucket || "使用額度"}</strong>
+          <small>${record.used || 0}/${record.limit || 0}，剩餘 ${record.remaining ?? Math.max(0, (record.limit || 0) - (record.used || 0))}</small>`}
+          <small>${escapeHtml(record.period || "")}</small>
         </div>
       `,
     )
@@ -980,7 +1011,7 @@ async function loadMemberCenter() {
     setAdminVisible(hasAdminAccess(profileData));
     renderProfile(profileData?.profile || {});
     renderMemberSummary(profileData || {}, usageData || {});
-    renderUsageList(usageData?.usage || []);
+    renderUsageList(usageData?.usage || [], usageData?.free_usage || []);
     renderJobList(jobsData?.jobs || []);
     return true;
   } catch (error) {

@@ -1,3 +1,26 @@
+// A11 / A12 are free and keep their own queues; the dispatch adds their counts as `free` / `free_usage`.
+export const FREE_SYSTEMS = { A11_PDF2DXF: 'A11-1 PDF 轉 DXF', A12_AUTOPLAN: 'A12-1 自動排平面' };
+
+export function systemName(id) {
+  return FREE_SYSTEMS[id] ? `${FREE_SYSTEMS[id]}（免費）` : String(id || '');
+}
+
+// [{id, name, total, thisMonth, completed, failed}] for every free system, zeros when the dispatch sent nothing.
+export function freeTotals(free) {
+  const source = free && typeof free === 'object' ? free : {};
+  return Object.entries(FREE_SYSTEMS).map(([id, name]) => {
+    const row = source[id] || {};
+    return { id, name, total: Number(row.total || 0), thisMonth: Number(row.this_month || 0),
+      completed: Number(row.completed || 0), failed: Number(row.failed || 0) };
+  });
+}
+
+export function freeUsageLine(row = {}) {
+  const used = Number(row.used || 0), completed = Number(row.completed || 0), failed = Number(row.failed || 0);
+  const running = Math.max(0, used - completed - failed);
+  return `送出 ${used} 次：完成 ${completed}、失敗 ${failed}${running ? `、處理中 ${running}` : ''}・不扣額度`;
+}
+
 // Existing member operations, shared by the standalone admin workspace.
 export function mountMembers(host, { request, readProfile }) {
   const find = id => host.querySelector('#' + id);
@@ -25,6 +48,7 @@ function renderAdminOverview(data = {}) {
     <div class="admin-stat"><span>啟用帳號</span><strong>${Number(members.by_status?.active || 0)}</strong></div>
     <div class="admin-stat"><span>完成任務</span><strong>${Number(jobs.completed || 0)}</strong></div>
     <div class="admin-stat"><span>A1-A8 使用次數</span><strong>${Number(promotionalUsage.used || 0)}</strong></div>
+    ${freeTotals(jobs.free).map(row => `<div class="admin-stat"><span>${escapeHtml(row.name)}（免費）</span><strong>${row.total}</strong><span>本月 ${row.thisMonth} 次</span></div>`).join("")}
     <div class="admin-stat admin-stat-wide"><span>主要管理員</span><strong>${escapeHtml(members.primary_admin_email || "not set")}</strong></div>
   `;
 }
@@ -52,6 +76,7 @@ function renderAdminMembers(records = []) {
               <span><strong>${Number(a9.remaining || 0)}</strong> A9 本月剩餘</span>
               <span><strong>${Number(a10.remaining || 0)}</strong> A10 獨立額度</span>
               <span><strong>${Number(jobs.completed || 0)}</strong> 完成 / ${Number(jobs.failed || 0)} 失敗</span>
+              ${freeTotals(jobs.free).filter(row => row.total).map(row => `<span><strong>${row.total}</strong> ${escapeHtml(row.name)} 免費（本月 ${row.thisMonth}）</span>`).join("")}
               <span>最近活動： ${escapeHtml(lastActivity)}</span>
             </div>
           </div>
@@ -107,6 +132,7 @@ function renderAdminMemberDetail(data = {}) {
   const member = data.member || {};
   const profile = member.profile || {};
   const usage = Array.isArray(data.usage) ? data.usage : [];
+  const freeUsage = (Array.isArray(data.free_usage) ? data.free_usage : []).filter(row => FREE_SYSTEMS[row?.system_id]);
   const jobs = Array.isArray(data.jobs) ? data.jobs : [];
   const credits = Array.isArray(data.credits) ? data.credits : [];
   const currentUsage = data.current_usage || {};
@@ -139,7 +165,7 @@ function renderAdminMemberDetail(data = {}) {
         <h4>Usage</h4>
         <div class="record-list">
           ${
-            usage.length
+            usage.length || freeUsage.length
               ? usage
                   .slice(0, 12)
                   .map(
@@ -147,6 +173,16 @@ function renderAdminMemberDetail(data = {}) {
                       <div class="record-item">
                         <strong>${detailValue(record.bucket)}</strong>
                         <small>${Number(record.used || 0)}/${Number(record.limit || 0)} | ${detailValue(record.period)}</small>
+                      </div>
+                    `,
+                  )
+                  .join("") + freeUsage
+                  .slice(0, 12)
+                  .map(
+                    (record) => `
+                      <div class="record-item">
+                        <strong>${detailValue(systemName(record.system_id))}</strong>
+                        <small>${detailValue(freeUsageLine(record))} | ${detailValue(record.period)}</small>
                       </div>
                     `,
                   )
@@ -165,8 +201,8 @@ function renderAdminMemberDetail(data = {}) {
                   .map(
                     (job) => `
                       <div class="record-item">
-                        <strong>${detailValue(job.system_id)} | ${detailValue(job.status)}</strong>
-                        <small>${detailValue(formatJobTime(job.completed_at || job.failed_at || job.created_at))}</small>
+                        <strong>${detailValue(systemName(job.system_id))} | ${detailValue(job.status)}</strong>
+                        <small>${detailValue(formatJobTime(job.completed_at || job.failed_at || job.created_at))}${job.source_name ? ` · ${escapeHtml(job.source_name)}` : ""}</small>
                         ${job.error ? `<small>${detailValue(job.error)}</small>` : ""}
                       </div>
                     `,

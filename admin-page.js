@@ -1,5 +1,5 @@
 import { createAdminAccess } from './admin-access.js?v=20261022-speed';
-import { mountMembers } from './admin-members.js?v=20261014-detail-r2';
+import { mountMembers } from './admin-members.js?v=20261220-free';
 import { mountMonitor } from './admin-monitor.js?v=20261017-sharedhost';
 import { mountJobs, isOwnerProfile } from './admin-jobs.js?v=20261203-jobs';
 
