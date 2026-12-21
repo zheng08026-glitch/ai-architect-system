@@ -70,7 +70,8 @@ test('會員中心 summary chips show this month only, and only when used', () =
 test('member center loads free_usage from /api/member/usage and bumps the cache key', () => {
   assert.match(source, /renderUsageList\(usageData\?\.usage \|\| \[\], usageData\?\.free_usage \|\| \[\]\)/);
   assert.match(source, /\$\{freeUsageChips\(usageData\.free_usage\)\}/);
-  assert.match(read('index.html'), /\.\/app\.js\?v=freeusage-20261220/);
+  assert.match(read('index.html'), /\.\/app\.js\?v=[\w-]+"/);
+  assert.doesNotMatch(read('index.html'), /\.\/app\.js\?v=a12-20261213"/);   // the cache key from before the free-usage rows
 });
 
 test('admin helpers name free systems and fill zeros', () => {

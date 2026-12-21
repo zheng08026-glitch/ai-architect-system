@@ -15,8 +15,27 @@ const SCALE_SOURCE = {
   dimension_lines: '由圖面尺寸標註自動判斷',
   given: '依您指定的比例',
   size_labels: '由家具尺寸推估，請核對一段已知長度',
-  assumed: '無法判斷，暫以 1:100 輸出，請核對一段已知長度',
+  assumed: '無法自動判斷，暫以 1:100 輸出，請看下方提醒',
 };
+
+// The converter writes its warnings in English for the report; members read them here in Chinese.
+export function describeWarning(text) {
+  const t = String(text || '');
+  if (/raster image/.test(t)) return '圖面內含點陣圖片，圖片部分不會轉成線條。';
+  if (/^preview could not be rendered/.test(t)) return '預覽圖無法產生（圖面太大或太複雜），DXF 不受影響。';
+  const bad = t.match(/^scale evidence (unreliable|implausible): (dimension numbers|size labels) read 1:([\d.]+)/);
+  if (bad) {
+    const what = bad[2] === 'size labels' ? '圖上的家具尺寸標籤' : '圖上辨識到的尺寸數字';
+    const why = bad[1] === 'unreliable' ? `${what}彼此對不起來，自動判讀的比例不可信` : `${what}推算出 1:${bad[3]}，不是合理的出圖比例`;
+    return `${why}，已改以 1:100 暫時輸出。請在「進階設定」填入出圖比例（例如 1:500 填 500）後重新轉換。`;
+  }
+  if (/^no scale evidence found/.test(t)) return '圖面上找不到可判斷比例的尺寸標註，暫以 1:100 輸出。請核對一段已知長度，或在「進階設定」填入出圖比例後重新轉換。';
+  const odd = t.match(/^detected scale 1:([\d.]+) is not a standard plot scale/);
+  if (odd) return `自動判讀的比例 1:${odd[1]} 不是常用出圖比例（可能是「符合頁面大小」列印），請核對一段已知長度。`;
+  return '轉換時有一項提醒，請核對圖面；詳細內容在轉換報告（JSON）。';
+}
+
+export const previewMissing = warnings => (warnings || []).some(w => /^preview could not be rendered/.test(String(w)));
 
 const TEMPLATE = `
 <div class="a11-access" role="status"><p data-notice>本功能使用需管理員開通</p>
@@ -256,10 +275,12 @@ export async function mount(host, platform) {
     row('圖元', `線段／弧 ${lines.toLocaleString()}、填色 ${(e.HATCH || 0).toLocaleString()}、文字 ${((e.TEXT || 0) + (e.DIM_TEXT || 0)).toLocaleString()}`);
     if (r.match?.pdf_ink_found_in_dxf) row('與原圖比對', `原圖線條 ${(r.match.pdf_ink_found_in_dxf * 100).toFixed(2)}% 已重現於 DXF`);
     const warnings = (r.warnings || []).filter(Boolean);
-    ui.warnings.replaceChildren(...warnings.map(text => el('li', '', /raster image/.test(text) ? '圖面內含點陣圖片，圖片部分不會轉成線條。' : /preview/.test(text) ? '預覽圖無法產生，DXF 不受影響。' : text)));
+    ui.warnings.replaceChildren(...warnings.map(text => el('li', '', describeWarning(text))));
     ui.warnings.hidden = !warnings.length;
+    const noPreview = previewMissing(warnings);
     ui.actions.replaceChildren();
     for (const item of FILES) {
+      if (noPreview && item.kind === 'preview') continue;
       const button = el('button', item.primary ? 'a11-primary' : 'a11-secondary', item.label); button.type = 'button';
       button.addEventListener('click', () => { void download(job, item.kind, item.suffix, button); });
       ui.actions.append(button);
@@ -267,6 +288,7 @@ export async function mount(host, platform) {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = ''; ui.preview.removeAttribute('src'); ui.preview.hidden = true; ui.previewNote.textContent = '正在載入預覽圖…';
     showPanel('done');
+    if (noPreview) { ui.previewNote.textContent = '這張圖沒有預覽圖，DXF 仍可下載。'; guide(); return; }
     try {
       const response = await timedFetch(api() + `/api/a11/jobs/${encodeURIComponent(job.job_id)}/files/preview`, { headers: auth() }, 60000);
       if (!response.ok) throw Error();

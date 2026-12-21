@@ -447,7 +447,7 @@ function renderA11Editor(system) {
   if (host) { host.hidden = false; a11EditorPromise?.then(editor => editor?.refreshAccess()); return; }
   host = document.createElement('div'); host.id = 'a11Host'; panel.append(host);
   host.textContent = '正在載入 A11-1 PDF(向量格式) 2 DXF…';
-  a11EditorPromise = import('./a11/embedded.js?v=20261111-a11').then(async editor => {
+  a11EditorPromise = import('./a11/embedded.js?v=20261221-scale').then(async editor => {
     host.textContent = '';
     return editor.mount(host, {
       apiBase: getApiBase, token: getAuthToken, email: getAuthEmail,
