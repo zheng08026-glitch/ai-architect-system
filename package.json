@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test:admin": "node --test tests/admin-access.test.mjs tests/admin-jobs.test.mjs tests/free-usage.test.mjs",
     "test:a63": "node --test tests/a6-3-camera.test.mjs",
-    "test:a12": "node --test tests/a12-entry.test.mjs tests/a12-v2-entry.test.mjs",
+    "test:a12": "node --test tests/a12-entry.test.mjs tests/a12-v2-entry.test.mjs tests/a12-v2-trace.test.mjs",
     "test:a11": "node --test tests/a11-scale.test.mjs"
   },
   "dependencies": {
