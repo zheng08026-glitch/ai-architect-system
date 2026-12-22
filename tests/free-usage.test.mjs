@@ -39,7 +39,7 @@ test('會員中心 使用紀錄 lists free systems next to the paid buckets, new
      { system_id: 'A11_PDF2DXF', period: '2026-01', used: 2, completed: 2, failed: 0 },
      { system_id: 'UNKNOWN', period: month, used: 9 }]);
   const html = page.usageList.innerHTML;
-  const order = ['A10 累計獨立額度', 'A1-A8 本月共用額度', 'A11-1 PDF 轉 DXF（免費）', 'A12-1 自動排平面', '2026-01'];
+  const order = ['A10 累計獨立額度', 'A1-A8 本月共用額度', 'A11-1 PDF 轉 DXF（免費）', 'A12 自動排平面', '2026-01'];
   const positions = order.map(text => html.indexOf(text));
   assert.ok(positions.every(position => position >= 0), html);
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
