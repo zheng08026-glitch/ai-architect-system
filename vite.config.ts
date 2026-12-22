@@ -21,6 +21,7 @@ const staticRuntimeFiles = [
   'assets/system-icons',
   'a10-site',
   'a12',
+  'a12-v2',
   'a2-3-editor.js',
   'a2-3-editor.html',
   'config.js',

@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>基地與地籍</title>
+<style>
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --ink: #1c2330; --muted: #5b6474; --line: #d8dde5; --soft: #eef1f5;
+  --accent: #b3261e; --road: #2f6690; --ok: #2e7d4f; --warn: #a15c00; --bad: #b3261e; --focus: #2f6690;
+  --sans: "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", system-ui, sans-serif;
+  --mono: Consolas, ui-monospace, monospace;
+}
+/* 嵌在 A12 裡時跟著網站的深淺色 */
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #181e26; --ink: #e5e9ef; --muted: #9aa3b2; --line: #2b333f; --soft: #1f2630;
+  --accent: #ef7268; --road: #79aed6; --ok: #6cc28f; --warn: #e3a94f; --bad: #ef7268; --focus: #79aed6; color-scheme: dark; }
+:root[data-theme="dark"] button.primary, :root[data-theme="dark"] .seg button[aria-pressed=true] { color: #11151b; }
+:root[data-embed] body { background: transparent; } :root[data-embed] .wrap { max-width: none; padding: 0 0 8px; } :root[data-embed] .wrap > :not(main) { display: none; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.6; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 20px 16px 64px; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0; max-width: 70ch; }
+section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-top: 18px; }
+section.card > h2 { margin: 0 0 4px; font-size: 1.12rem; display: flex; gap: 10px; align-items: baseline; }
+section.card > h2 .no { font-family: var(--mono); color: var(--muted); font-size: .85rem; }
+section.card > h2 .st { margin-left: auto; font-size: .82rem; font-weight: 400; }
+p.lead { margin: 0 0 12px; color: var(--muted); font-size: .9rem; max-width: 75ch; }
+.note { font-size: .82rem; color: var(--muted); }
+input[type=text], select, textarea { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%; }
+textarea { font-family: var(--mono); font-size: .85rem; min-height: 96px; }
+input.num { font-family: var(--mono); text-align: right; }
+button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 6px 12px; }
+button.primary { background: var(--road); border-color: var(--road); color: #fff; font-weight: 500; }
+button.small { padding: 2px 9px; font-size: .85rem; white-space: nowrap; }
+button.ghost { background: transparent; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tbl { overflow-x: auto; margin-top: 8px; }
+table.grid { border-collapse: collapse; width: 100%; }
+table.grid th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.grid td { padding: 3px 6px; border-bottom: 1px solid var(--soft); vertical-align: middle; }
+table.grid td.m { font-family: var(--mono); text-align: right; white-space: nowrap; }
+table.grid tfoot td { font-weight: 600; border-top: 1px solid var(--line); }
+.s-ok { color: var(--ok); } .s-bad, .s-missing { color: var(--bad); } .s-noarea, .s-extra { color: var(--warn); }
+tr.bad td { background: rgba(179, 38, 30, .06); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+.seg button { border: 0; border-radius: 0; padding: 6px 14px; }
+.seg button[aria-pressed=true] { background: var(--road); color: #fff; }
+.two { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 800px) { .two { grid-template-columns: minmax(0, 1fr); } }
+.fig { background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.fig svg { display: block; width: 100%; height: auto; max-height: 640px; }
+.layers { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: .88rem; margin: 6px 0; }
+.trace-canvas { position: relative; margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; touch-action: none; }
+.trace-canvas img { display: block; width: 100%; height: auto; user-select: none; }
+.trace-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trace-canvas .tp { fill: rgba(47, 102, 144, .18); stroke: var(--road); stroke-width: 3; vector-effect: non-scaling-stroke; cursor: pointer; }
+.trace-canvas .tp.sel { fill: rgba(179, 38, 30, .16); stroke: var(--accent); }
+.trace-canvas .tl { font: 700 28px var(--sans); fill: var(--road); text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 5px; pointer-events: none; }
+.trace-canvas .th { fill: var(--accent); stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.trace-canvas .th.on { fill: var(--focus); }
+.trace-canvas .tm { fill: #fff; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: copy; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.fact { background: var(--soft); border-radius: 6px; padding: 6px 10px; }
+.fact b { display: block; font-size: .75rem; color: var(--muted); font-weight: 400; }
+.fact span { font-family: var(--mono); font-size: 1.05rem; }
+.msg { margin: 8px 0 0; padding: 8px 12px; border-radius: 6px; background: var(--soft); font-size: .9rem; }
+.msg.bad { border-left: 4px solid var(--bad); } .msg.ok { border-left: 4px solid var(--ok); } .msg.warn { border-left: 4px solid var(--warn); }
+details { margin-top: 8px; } summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+ul.scope { margin: 6px 0 0; padding-left: 20px; font-size: .88rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>基地與地籍</h1>
+  <p class="sub">只做一件事：整理地籍清單、畫出基地範圍，並確認圖面面積對得上登記面積。做完下載清單、檢核圖和 DXF，下一步畫設計圖時直接用。本機使用，資料不上傳。</p>
+  <details><summary>這一版做什麼、不做什麼</summary>
+    <ul class="scope">
+      <li>地籍圖有三種來源，擇一使用：<b>DXF</b>（最準）、<b>地籍截圖描繪</b>（沒有 DXF 時用）、<b>貼上座標</b>。</li>
+      <li>核對方式：每筆的圖面面積和你填的登記面積比，差超過 3% 標紅。截圖會依登記面積合計自動換算比例。</li>
+      <li>不做：自動連到地政系統核對（沒有開放介面），以及在地圖上圈選（地籍向量資料要付費）。</li>
+    </ul>
+  </details>
+  <main id="app"></main>
+</div>
+<script>
+// ---------- 基地與地籍：純計算（不碰畫面，node 測試也用這份） ----------
+function shoelace(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; } return a / 2; }
+const polyArea = P => Math.abs(shoelace(P));
+
+const halfNo = s => String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐—–]/g, '-');
+// 地號正規化：全形轉半形、拿掉空白與「地號」字樣；"0453" 與 "453" 視為同一筆
+function normNo(s) {
+  if (s === undefined || s === null) return '';
+  let t = String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐—–]/g, '-').replace(/\s|地號/g, '');
+  const m = /^(\d+)(?:-(\d+))?$/.exec(t);
+  return m ? String(+m[1]) + (m[2] !== undefined ? '-' + String(+m[2]) : '') : t;
+}
+// 圖上的文字裡找地號（第一個「數字」或「數字-數字」）
+function labelFromText(s) { const m = /\d{1,5}(?:\s*-\s*\d{1,4})?/.exec(halfNo(s)); return m ? normNo(m[0].replace(/\s/g, '')) : ''; }
+// 文字裡所有地號候選（一塊裡有兩個不同地號＝要使用者選）
+function labelsFromText(s) { return [...halfNo(s).matchAll(/(?:([^\s\d,，、;；()（）{}]*段[^\s\d,，、;；()（）{}]*)\s*)?(\d{1,5}(?:\s*-\s*\d{1,4})?)/g)].map(m => (m[1] ? m[1] + ' ' : '') + normNo(m[2].replace(/\s/g, ''))); }
+
+// 從 Excel／謄本整理表貼上：每行「地段 地號 面積 [地目]」，或「地號 面積 [地目]」；地段空白沿用上一行
+function parseRows(text) {
+  const rows = [], bad = [];
+  let lastSec = '', secCol = false;
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    if (/地號|面積/.test(line) && !/\d/.test(line.replace(/[^\x00-\x7f]/g, ''))) { secCol = /地段/.test(line); return; }   // 標題列（沒有數字）
+    let c = (line.includes('\t') ? line.split('\t') : line.split(/(?<!\d),|,(?!\d{3}(?:\D|$))|，|\s{2,}/)).map(x => x.trim()).filter(x => x !== '');
+    if (c.length === 1) c = line.trim().split(/\s+/);
+    const isNo = x => /^[0-9０-９]+([-－][0-9０-９]+)?(地號)?$/.test(x);
+    const isNum = x => /^\d{1,3}(,\d{3})*(\.\d+)?$|^\d+(\.\d+)?$/.test(x);   // 1,234.50 或 1234.5
+    let sec = '', no, area, zone = '';
+    const three = c.length >= 3 && isNo(c[1]) && isNum(c[2]) && (secCol || !isNo(c[0]) || /^0\d/.test(c[0]));   // 數字地段（0101）靠表頭或開頭 0 判斷
+    if (three) { sec = c[0]; no = c[1]; area = c[2]; zone = c.slice(3).join(' '); }
+    else if (c.length >= 2 && isNo(c[0]) && isNum(c[1])) { no = c[0]; area = c[1]; zone = c.slice(2).join(' '); }
+    else { bad.push(i + 1); return; }
+    if (sec) lastSec = sec;
+    rows.push({ sec: sec || lastSec, no: normNo(no), area: String(parseFloat(area.replace(/,/g, ''))), zone });
+  });
+  return { rows, bad };
+}
+
+// ---------- DXF：封閉/開放聚合線、LINE 全部當線段；TEXT/MTEXT 當地號標記 ----------
+function parseDxf(text) {
+  if (/^AutoCAD Binary DXF/.test(text)) throw new Error('這是二進位 DXF，請在 CAD 另存成 ASCII（文字）DXF');
+  const L = text.split(/\r?\n/), pairs = [];
+  for (let i = 0; i + 1 < L.length; i += 2) { const c = parseInt(L[i].trim(), 10); if (!Number.isNaN(c)) pairs.push([c, L[i + 1].replace(/^\s+|\s+$/g, '')]); }
+  let ins = 0, inEnt = false;
+  for (let i = 0; i < pairs.length - 1; i++) if (pairs[i][0] === 9 && pairs[i][1] === '$INSUNITS') { ins = parseInt(pairs[i + 1][1], 10) || 0; break; }
+  const lines = [], texts = [], curves = [], skipped = { paper: 0, ocs: 0 };   // lines: {layer, pts, closed, bulge}
+  const ocs = (p, cc, vv) => {   // 紙空間旗標、擠出方向
+    if (cc === 67) { p.ps = vv.trim() === '1'; return true; }
+    if (cc === 210) { p.ex = parseFloat(vv); return true; } if (cc === 220) { p.ey = parseFloat(vv); return true; } if (cc === 230) { p.ez = parseFloat(vv); return true; }
+    return false;
+  };
+  let i = 0;
+  const num = v => parseFloat(v);
+  while (i < pairs.length) {
+    const [c, v] = pairs[i];
+    if (c === 2 && pairs[i - 1] && pairs[i - 1][0] === 0 && pairs[i - 1][1] === 'SECTION') inEnt = v === 'ENTITIES';
+    if (!inEnt || c !== 0) { i++; continue; }
+    if (v === 'LWPOLYLINE') {
+      const p = { layer: '', closed: false, pts: [], bulge: false, ps: false, ez: 1, ex: 0, ey: 0 }; i++;
+      while (i < pairs.length && pairs[i][0] !== 0) {
+        const [cc, vv] = pairs[i];
+        if (ocs(p, cc, vv)) { i++; continue; }
+        if (cc === 8) p.layer = vv; else if (cc === 70) p.closed = (parseInt(vv, 10) & 1) === 1;
+        else if (cc === 10) p.pts.push([num(vv), NaN]); else if (cc === 20 && p.pts.length) p.pts[p.pts.length - 1][1] = num(vv);
+        else if (cc === 42 && Math.abs(num(vv)) > 1e-9) p.bulge = true;
+        i++;
+      }
+      lines.push(p); continue;
+    }
+    if (v === 'POLYLINE') {
+      const p = { layer: '', closed: false, pts: [], bulge: false, ps: false, ez: 1, ex: 0, ey: 0 }; i++;
+      while (i < pairs.length && pairs[i][0] !== 0) { ocs(p, pairs[i][0], pairs[i][1]); if (pairs[i][0] === 8) p.layer = pairs[i][1]; if (pairs[i][0] === 70) { const f = parseInt(pairs[i][1], 10); p.closed = (f & 1) === 1; if (f & 8) p.world = true; } i++; }   // 70 含 8＝3D 聚合線，頂點本來就是世界座標
+      while (i < pairs.length && !(pairs[i][0] === 0 && pairs[i][1] === 'SEQEND')) {
+        if (pairs[i][0] === 0 && pairs[i][1] === 'VERTEX') {
+          let x = NaN, y = NaN; i++;
+          while (i < pairs.length && pairs[i][0] !== 0) { if (pairs[i][0] === 10) x = num(pairs[i][1]); if (pairs[i][0] === 20) y = num(pairs[i][1]); if (pairs[i][0] === 42 && Math.abs(num(pairs[i][1])) > 1e-9) p.bulge = true; i++; }
+          p.pts.push([x, y]);
+        } else i++;
+      }
+      lines.push(p); continue;
+    }
+    if (v === 'ARC' || v === 'CIRCLE' || v === 'ELLIPSE' || v === 'SPLINE') {   // 曲線：不能當地籍線用，記下圖層讓頁面擋下
+      let layer = '0', ps = false; i++;
+      while (i < pairs.length && pairs[i][0] !== 0) { if (pairs[i][0] === 8) layer = pairs[i][1]; if (pairs[i][0] === 67) ps = pairs[i][1].trim() === '1'; i++; }
+      if (!ps) curves.push(layer);
+      continue;
+    }
+    if (v === 'LINE') {
+      const p = { layer: '', closed: false, pts: [[NaN, NaN], [NaN, NaN]], bulge: false, ps: false, ez: 1, ex: 0, ey: 0, world: true }; i++;
+      while (i < pairs.length && pairs[i][0] !== 0) {
+        const [cc, vv] = pairs[i];
+        if (cc === 67) p.ps = vv.trim() === '1';
+        if (cc === 8) p.layer = vv; else if (cc === 10) p.pts[0][0] = num(vv); else if (cc === 20) p.pts[0][1] = num(vv); else if (cc === 11) p.pts[1][0] = num(vv); else if (cc === 21) p.pts[1][1] = num(vv);
+        i++;
+      }
+      lines.push(p); continue;
+    }
+    if (v === 'TEXT' || v === 'MTEXT') {
+      const t = { layer: '', s: '', x: NaN, y: NaN, ax: NaN, ay: NaN, ps: false, ez: 1, ex: 0, ey: 0 }; i++;
+      while (i < pairs.length && pairs[i][0] !== 0) {
+        const [cc, vv] = pairs[i];
+        if (cc === 67) t.ps = vv.trim() === '1'; else if (v === 'TEXT' && (cc === 210 || cc === 220 || cc === 230)) ocs(t, cc, vv);
+        if (cc === 8) t.layer = vv; else if (cc === 1 || cc === 3) t.s += vv;
+        else if (cc === 10) t.x = num(vv); else if (cc === 20) t.y = num(vv); else if (cc === 11) t.ax = num(vv); else if (cc === 21) t.ay = num(vv);
+        i++;
+      }
+      if (v === 'MTEXT') t.s = t.s.replace(/\\[A-Za-z][^;\\]*;/g, '').replace(/\\P/g, ' ').replace(/[{}]/g, '');
+      if (v === 'TEXT' && Number.isFinite(t.ax) && Number.isFinite(t.ay) && (t.ax !== 0 || t.ay !== 0)) { t.x = t.ax; t.y = t.ay; }   // 置中對齊的文字用對齊點
+      if (t.ps) { skipped.paper++; continue; }
+      if (Math.abs(t.ex) > 1e-9 || Math.abs(t.ey) > 1e-9) { skipped.ocs++; continue; }   // 斜的文字：不配號
+      if (t.ez < 0) { t.x = -t.x; }   // TEXT 的擠出方向 (0,0,-1)：物件座標 X 反向（MTEXT 本來就是世界座標）
+      if (Number.isFinite(t.x) && Number.isFinite(t.y)) { const nos = [...new Set(labelsFromText(t.s))]; texts.push({ layer: t.layer || '0', s: t.s, x: t.x, y: t.y, no: nos[0] || '', nos }); }
+      continue;
+    }
+    i++;
+  }
+  const out = [];
+  for (const p of lines) {
+    if (p.ps) { skipped.paper++; continue; }   // 只用模型空間
+    if (!p.world && (Math.abs(p.ex) > 1e-9 || Math.abs(p.ey) > 1e-9)) { skipped.ocs++; continue; }   // 斜的擠出方向：不支援，略過並提醒
+    if (!p.world && p.ez < 0) p.pts.forEach(q => { q[0] = -q[0]; });   // (0,0,-1)：鏡射畫的，X 反向回世界座標
+    let pts = p.pts.filter(q => Number.isFinite(q[0]) && Number.isFinite(q[1]));
+    if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) { pts = pts.slice(0, -1); p.closed = true; }
+    if (pts.length >= 2) out.push({ layer: p.layer || '0', pts, closed: p.closed, bulge: p.bulge });
+  }
+  return { ins, lines: out, texts, curves, skipped };
+}
+const DXF_UNIT = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+function guessScale(dx) {
+  if (DXF_UNIT[dx.ins]) return DXF_UNIT[dx.ins];
+  let x0 = Infinity, x1 = -Infinity;
+  for (const l of dx.lines) for (const q of l.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; }
+  return x1 - x0 > 5000 ? 0.001 : 1;   // 一般基地不會寬過 5 km：大於就當公釐
+}
+
+// ---------- 平面圖：線段網 → 每一塊封閉範圍（地籍線可以是 LINE、開放或封閉聚合線混用） ----------
+// 端點吸附 tol（公尺），端點落在別條線上（T 字接頭）會切開；真正交叉（X 字）也切開。
+function buildFaces(segsM, tol) {
+  tol = tol || 0.005;
+  const V = [], grid = new Map();
+  const vid = p => {
+    const gx = Math.round(p[0] / tol), gy = Math.round(p[1] / tol);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const ids = grid.get((gx + dx) + ',' + (gy + dy));
+      if (ids) for (const id of ids) if (Math.hypot(V[id][0] - p[0], V[id][1] - p[1]) <= tol) return id;
+    }
+    const id = V.length; V.push([p[0], p[1]]);
+    const k = gx + ',' + gy; (grid.get(k) || grid.set(k, []).get(k)).push(id);
+    return id;
+  };
+  let E = [];
+  for (const [a, b] of segsM) { const i = vid(a), j = vid(b); if (i !== j) E.push([i, j]); }
+  // 交叉點：把 X 字交叉補成節點
+  const cross = [];
+  for (let m = 0; m < E.length; m++) for (let n = m + 1; n < E.length; n++) {
+    const [a, b] = E[m], [c, d] = E[n];
+    if (a === c || a === d || b === c || b === d) continue;
+    const A = V[a], B = V[b], C = V[c], D = V[d];
+    if (Math.max(A[0], B[0]) < Math.min(C[0], D[0]) - tol || Math.max(C[0], D[0]) < Math.min(A[0], B[0]) - tol || Math.max(A[1], B[1]) < Math.min(C[1], D[1]) - tol || Math.max(C[1], D[1]) < Math.min(A[1], B[1]) - tol) continue;
+    const r = [B[0] - A[0], B[1] - A[1]], s = [D[0] - C[0], D[1] - C[1]], den = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((C[0] - A[0]) * s[1] - (C[1] - A[1]) * s[0]) / den, u = ((C[0] - A[0]) * r[1] - (C[1] - A[1]) * r[0]) / den;
+    if (t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9) cross.push([A[0] + t * r[0], A[1] + t * r[1]]);
+  }
+  for (const p of cross) vid(p);
+  // 每條邊上有別的節點就切開
+  const E2 = [], seen = new Set();
+  for (const [a, b] of E) {
+    const A = V[a], B = V[b], L2 = (B[0] - A[0]) ** 2 + (B[1] - A[1]) ** 2, L = Math.sqrt(L2), on = [];
+    const bx0 = Math.min(A[0], B[0]) - tol, bx1 = Math.max(A[0], B[0]) + tol, by0 = Math.min(A[1], B[1]) - tol, by1 = Math.max(A[1], B[1]) + tol;
+    for (let v = 0; v < V.length; v++) {
+      if (v === a || v === b) continue; const P = V[v];
+      if (P[0] < bx0 || P[0] > bx1 || P[1] < by0 || P[1] > by1) continue;
+      const t = ((P[0] - A[0]) * (B[0] - A[0]) + (P[1] - A[1]) * (B[1] - A[1])) / L2;
+      if (t <= 0 || t >= 1) continue;
+      if (Math.abs((B[0] - A[0]) * (A[1] - P[1]) - (A[0] - P[0]) * (B[1] - A[1])) / L <= tol) on.push([t, v]);
+    }
+    on.sort((x, y) => x[0] - y[0]);
+    let prev = a;
+    for (const [, v] of on.concat([[1, b]])) { if (v !== prev) { const k = prev < v ? prev + '_' + v : v + '_' + prev; if (!seen.has(k)) { seen.add(k); E2.push([prev, v]); } } prev = v; }
+  }
+  // 半邊結構：每個節點的出邊依角度排序；沿「下一條＝反向邊的順時針下一條」走出每個面
+  // 短線頭（只有一端接上的線，CAD 常見的多畫一截）一路剪掉，不讓外框繞進去再出來
+  const deg = V.map(() => 0); E2.forEach(([a, b]) => { deg[a]++; deg[b]++; });
+  let E3 = E2, pruned = 0;
+  for (let again = true; again;) {
+    again = false;
+    const keep = E3.filter(([a, b]) => deg[a] > 1 && deg[b] > 1);
+    if (keep.length !== E3.length) { again = true; pruned += E3.length - keep.length; E3.filter(e => !keep.includes(e)).forEach(([a, b]) => { deg[a]--; deg[b]--; }); E3 = keep; }
+  }
+  const out = V.map(() => []);
+  E3.forEach(([a, b]) => { out[a].push(b); out[b].push(a); });
+  const ang = (a, b) => Math.atan2(V[b][1] - V[a][1], V[b][0] - V[a][0]);
+  out.forEach((l, a) => l.sort((x, y) => ang(a, x) - ang(a, y)));
+  const used = new Set(), faces = [], islands = [];
+  for (const [a0, b0] of E3) for (const [s, t] of [[a0, b0], [b0, a0]]) {
+    if (used.has(s + '>' + t)) continue;
+    const ring = []; let a = s, b = t, guard = 0;
+    while (!used.has(a + '>' + b) && guard++ < 100000) {
+      used.add(a + '>' + b); ring.push(a);
+      const l = out[b], k = l.indexOf(a);
+      const c = l[(k - 1 + l.length) % l.length];   // 在 b 點，從回頭方向順時針轉到下一條 → 面在左手邊（逆時針）
+      a = b; b = c;
+    }
+    if (ring.length >= 3) { const P = ring.map(v => V[v]); const A = shoelace(P); if (A > 1e-6) faces.push({ ring, pts: P, area: A }); else if (A < -1e-6) islands.push({ ring, pts: P, area: -A }); }
+  }
+  // 每一群相連的線，外圍會走出一個順時針圈（islands）。這圈落在別群的某一塊裡面＝那一塊中間包著這群（內洞）：扣面積、記下包著哪幾塊
+  faces.forEach(f => { f.gross = f.area; f.inner = []; f.holes = 0; });
+  for (const isl of islands) {
+    const vs = new Set(isl.ring), p = isl.pts[0];
+    let host = -1, hA = Infinity;
+    faces.forEach((f, k) => { if (f.gross < hA && !f.ring.some(v => vs.has(v)) && pointInPoly(p[0], p[1], f.pts)) { host = k; hA = f.gross; } });
+    if (host < 0) continue;
+    const h = faces[host]; h.area -= isl.area; h.holes++; (h.holeRings = h.holeRings || []).push(isl.ring);
+    faces.forEach((f, k) => { if (k !== host) { const c = interiorPoint(f.pts); if (pointInPoly(c[0], c[1], isl.pts)) h.inner.push(k); } });
+  }
+  // 剪掉的短線頭若一端離別的線不到 5 cm：多半是沒接好的分界線，要提醒
+  let nearGaps = 0;
+  if (pruned) {
+    const kept = new Set(E3.map(([a, b]) => a)); E3.forEach(([a, b]) => kept.add(b));
+    const dSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const deg2 = V.map(() => 0); E2.forEach(([a, b]) => { deg2[a]++; deg2[b]++; });
+    V.forEach((p, v) => { if (deg2[v] !== 1) return; if (E3.some(([a, b]) => a !== v && b !== v && dSeg(p, V[a], V[b]) < 0.05)) nearGaps++; });
+  }
+  return { V, faces, pruned, nearGaps };
+}
+// 是不是簡單多邊形（邊不交叉、不在點上相碰）：基地線交給主程式前要檢查
+function isSimple(P) {
+  const n = P.length; if (n < 3) return false;
+  const cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const on = (a, b, c) => Math.min(a[0], b[0]) - 1e-9 <= c[0] && c[0] <= Math.max(a[0], b[0]) + 1e-9 && Math.min(a[1], b[1]) - 1e-9 <= c[1] && c[1] <= Math.max(a[1], b[1]) + 1e-9;
+  const hit = (a, b, c, d) => { const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d), e = 1e-9;
+    if (((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e))) return true;
+    return (Math.abs(d1) <= e && on(c, d, a)) || (Math.abs(d2) <= e && on(c, d, b)) || (Math.abs(d3) <= e && on(a, b, c)) || (Math.abs(d4) <= e && on(a, b, d)); };
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    if (hit(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) return false;
+  }
+  return Math.abs(shoelace(P)) > 1e-9;
+}
+function pointInPoly(x, y, P) {
+  let inside = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, yi] = P[i], [xj, yj] = P[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// 每個點落在哪一塊：取包含它的最小面（避免外框大面也算到）
+function faceOfPoint(faces, x, y) {
+  let best = -1, bestA = Infinity;
+  faces.forEach((f, k) => { if (f.area < bestA && pointInPoly(x, y, f.pts)) { best = k; bestA = f.area; } });
+  return best;
+}
+
+// DXF → 各塊（公尺）＋自動帶地號。layers: 只用這些圖層的線（null＝全部）
+function dxfToFaces(dx, scale, layers) {
+  let x0 = Infinity, y0 = Infinity;
+  const use = l => !layers || layers.includes(l.layer);
+  for (const l of dx.lines) if (use(l)) for (const q of l.pts) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; }
+  if (!Number.isFinite(x0)) return { faces: [], offset: [0, 0], scale };
+  const T = q => [(q[0] - x0) * scale, (q[1] - y0) * scale];   // 先平移再換單位：大座標（TWD97）不失精度
+  const segs = []; let arcs = 0;
+  for (const l of dx.lines) {
+    if (!use(l)) continue;
+    if (l.bulge) arcs++;
+    const P = l.pts.map(T);
+    for (let k = 0; k + 1 < P.length; k++) segs.push([P[k], P[k + 1]]);
+    if (l.closed && P.length > 2) segs.push([P[P.length - 1], P[0]]);
+  }
+  const { faces, pruned, nearGaps } = buildFaces(segs, 0.005);
+  arcs += (dx.curves || []).filter(l => !layers || layers.includes(l)).length;
+  const labels = faces.map(() => []);
+  for (const t of dx.texts) {
+    if (!t.no) continue;
+    const [x, y] = T([t.x, t.y]), k = faceOfPoint(faces, x, y);
+    if (k >= 0) labels[k].push(...(t.nos || [t.no]));
+  }
+  faces.forEach((f, k) => {
+    f.labels = [...new Set(labels[k])]; f.no = f.labels.length === 1 ? f.labels[0] : '';   // 一塊裡有兩個不同地號：不猜，讓使用者填
+    const c = cleanCollinear(f.pts, 0.002);
+    if (Math.abs(polyArea(c) - f.gross) <= f.gross * 1e-4) f.pts = c;   // 簡化後面積變了（密集點的曲線）就保留原點
+  });
+  return { faces, offset: [x0 * scale, y0 * scale], scale, arcs, pruned, nearGaps };
+}
+
+// 拿掉共線點（偏離 < tol 公尺）
+function cleanCollinear(P, tol) {
+  P = P.slice(); let changed = true;
+  while (changed && P.length > 3) {
+    changed = false;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[(i - 1 + P.length) % P.length], b = P[i], c = P[(i + 1) % P.length];
+      const wx = c[0] - a[0], wy = c[1] - a[1], L = Math.hypot(wx, wy);
+      const dev = L ? Math.abs(wx * (b[1] - a[1]) - wy * (b[0] - a[0])) / L : Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (dev < tol) { P.splice(i, 1); changed = true; break; }
+    }
+  }
+  return P;
+}
+
+// 幾塊相鄰的地合併成基地外框：共用的邊抵銷，剩下的邊接成圈。回傳 {outer, loops, holes}
+function unionPolys(polys, tol) {
+  tol = tol || 0.005;
+  const segs = [];
+  for (const P0 of polys) { const P = shoelace(P0) < 0 ? P0.slice().reverse() : P0; for (let k = 0; k < P.length; k++) segs.push([P[k], P[(k + 1) % P.length]]); }
+  // 借用 buildFaces 的吸附與切邊：同一條邊被兩塊用到就是內部邊
+  const { V, faces } = buildFaces(segs, tol);
+  const cnt = new Map(), key = (a, b) => a < b ? a + '_' + b : b + '_' + a;
+  // 哪些面是輸入的地塊：面的內點落在某個輸入多邊形裡
+  // 有內洞的面：內點要取在扣掉洞的地方
+  const inside = faces.filter(f => { const c = interiorPointH(f, V); return polys.some(P => pointInPoly(c[0], c[1], P)); });
+  const ringsOf = f => [f.ring].concat(f.holeRings || []);   // 外圈＋內洞圈（內洞圈是順時針：那一塊在它左手邊）
+  for (const f of inside) for (const R of ringsOf(f)) for (let k = 0; k < R.length; k++) { const kk = key(R[k], R[(k + 1) % R.length]); cnt.set(kk, (cnt.get(kk) || 0) + 1); }
+  const nxt = new Map();
+  for (const f of inside) for (const R of ringsOf(f)) for (let k = 0; k < R.length; k++) {
+    const a = R[k], b = R[(k + 1) % R.length];
+    if (cnt.get(key(a, b)) === 1) { (nxt.get(a) || nxt.set(a, []).get(a)).push(b); }
+  }
+  const loops = [];
+  for (const [s, list] of nxt) while (list.length) {
+    const ring = [s]; let b = list.pop(), guard = 0;
+    while (b !== s && guard++ < 100000) { ring.push(b); const l = nxt.get(b); if (!l || !l.length) break; b = l.pop(); }
+    if (ring.length >= 3) { const raw = ring.map(v => V[v]), c = cleanCollinear(raw, tol / 2), A = Math.abs(shoelace(raw)); loops.push(Math.abs(Math.abs(shoelace(c)) - A) <= A * 1e-4 ? c : raw); }
+  }
+  loops.sort((p, q) => shoelace(q) - shoelace(p));
+  const outers = loops.filter(L => shoelace(L) > 0), holes = loops.filter(L => shoelace(L) < 0);
+  const outer = outers[0] || [];
+  return { outer, outers: outers.length, holes: holes.length, simple: outer.length >= 3 && isSimple(outer), insideArea: inside.reduce((a, f) => a + f.area, 0) };
+}
+function interiorPointH(f, V) {   // 有內洞的面：在外圈內、所有洞外找一點
+  if (!(f.holeRings || []).length) return interiorPoint(f.pts);
+  const H = f.holeRings.map(r => r.map(v => V[v]));
+  const xs = f.pts.map(q => q[0]), ys = f.pts.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  for (let n = 4; n <= 64; n *= 2) for (let i = 1; i < n; i++) for (let j = 1; j < n; j++) {
+    const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * j / n;
+    if (pointInPoly(x, y, f.pts) && !H.some(h => pointInPoly(x, y, h))) return [x, y];
+  }
+  return interiorPoint(f.pts);
+}
+function interiorPoint(P) {   // 多邊形內一點：取一條水平線與邊的交點，中間最寬的一段的中點
+  const ys = P.map(q => q[1]).sort((a, b) => a - b);
+  let best = null, bw = -1;
+  for (let k = 0; k + 1 < ys.length; k++) {
+    if (ys[k + 1] - ys[k] < 1e-9) continue;
+    const y = (ys[k] + ys[k + 1]) / 2, xs = [];
+    for (let i = 0; i < P.length; i++) { const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length]; if ((y1 > y) !== (y2 > y)) xs.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1)); }
+    xs.sort((a, b) => a - b);
+    for (let j = 0; j + 1 < xs.length; j += 2) if (xs[j + 1] - xs[j] > bw) { bw = xs[j + 1] - xs[j]; best = [(xs[j] + xs[j + 1]) / 2, y]; }
+  }
+  return best || P[0];
+}
+
+// ---------- 核對：地籍清單 × 圖上各塊 ----------
+const gArea = g => Number.isFinite(g.area) ? g.area : polyArea(g.poly);   // DXF 的塊扣過內洞
+// 圖上的地號可以寫「乙段 1」或「乙段1地號」：拆成地段與地號
+function splitLabel(s) { const t = halfNo(s || '').replace(/地號/g, '').trim(), m = /^(.*?[^\d\s-])?\s*(\d+(?:-\d+)?)$/.exec(t); return m ? { sec: (m[1] || '').trim(), no: normNo(m[2]) } : { sec: '', no: normNo(t) }; }
+const secEq = (a, b) => a === b || String(a).replace(/段/g, '') === String(b).replace(/段/g, '');
+const overTol = (d, t) => d !== null && Math.abs(d) > (t === undefined ? 0.03 : t) + 1e-9;   // 剛好 3% 算符合
+// rows: [{sec,no,area,zone}]；geo: [{no, poly(m)}]；回傳每列與合計
+function reconcile(rows, geo, tolPct) {
+  tolPct = tolPct === undefined ? 0.03 : tolPct;
+  const G = geo.map(g => Object.assign({ g }, splitLabel(g.no)));
+  let lastSec = '';
+  const R = rows.filter(r => normNo(r.no)).map(r => { if (String(r.sec || '').trim()) lastSec = String(r.sec).trim(); return { r, sec: lastSec, k: normNo(r.no) }; });
+  const secsOf = new Map(); R.forEach(x => (secsOf.get(x.k) || secsOf.set(x.k, new Set()).get(x.k)).add(x.sec));
+  const dup = k => (secsOf.get(k) || new Set()).size > 1;   // 不同地段有同一個地號：圖上那塊要寫「地段＋地號」
+  const used = new Set();
+  const out = R.map(({ r, sec, k }) => {
+    const gs = G.filter(x => x.no === k && (x.sec ? secEq(x.sec, sec) : !dup(k))).map(x => x.g);
+    gs.forEach(g => used.add(g));
+    const drawn = gs.length ? gs.reduce((a, g) => a + gArea(g), 0) : null;
+    const reg = Number(r.area) > 0 ? Number(r.area) : null;
+    const diff = drawn !== null && reg ? drawn / reg - 1 : null;
+    let status = 'ok';
+    if (!gs.length) status = 'missing'; else if (!reg) status = 'noarea'; else if (overTol(diff, tolPct)) status = 'bad';
+    return { sec, no: k, reg, zone: r.zone || '', drawn, diff, status, pieces: gs.length, needSec: !gs.length && dup(k) };
+  });
+  const extra = geo.filter(g => !used.has(g)).map(g => ({ no: String(g.no || '').trim(), drawn: gArea(g) }));
+  const regSum = out.reduce((a, r) => a + (r.reg || 0), 0), drawnSum = out.reduce((a, r) => a + (r.drawn || 0), 0);
+  return { rows: out, extra, regSum, drawnSum, diff: regSum ? drawnSum / regSum - 1 : null };
+}
+
+// 依登記面積合計等比縮放（繞形心）
+function scalePolys(polys, k) {
+  const all = polys.flat(); const cx = all.reduce((a, q) => a + q[0], 0) / all.length, cy = all.reduce((a, q) => a + q[1], 0) / all.length;
+  return polys.map(P => P.map(q => [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k]));
+}
+
+// ---------- 輸出 ----------
+const r3 = v => Math.round(v * 1000) / 1000;
+function toCSV(rec, siteArea) {
+  const esc = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const ST = { ok: '符合', bad: '差異超過 3%', missing: '圖上找不到', noarea: '缺登記面積' };
+  const L = [['地段', '地號', '登記面積 m²', '圖面面積 m²', '差異 %', '地目（使用分區）', '狀態']];
+  for (const r of rec.rows) L.push([r.sec, r.no, r.reg ?? '', r.drawn === null ? '' : r.drawn.toFixed(2), r.diff === null ? '' : (r.diff * 100).toFixed(2), r.zone, ST[r.status]]);
+  for (const e of rec.extra) L.push(['', e.no || '（未標地號）', '', e.drawn.toFixed(2), '', '', '清單沒有這一筆']);
+  L.push(['合計', '', rec.regSum.toFixed(2), rec.drawnSum.toFixed(2), rec.diff === null ? '' : (rec.diff * 100).toFixed(2), '', '']);
+  if (siteArea) L.push(['基地範圍（合併後）', '', '', siteArea.toFixed(2), '', '', '']);
+  return '﻿' + L.map(r => r.map(esc).join(',')).join('\r\n') + '\r\n';
+}
+// R12 ASCII DXF：SITE（基地線）、PARCEL（地籍線）、LABEL（地號）；座標單位公尺
+function toDXF(site, parcels, offset) {
+  const o = offset || [0, 0], L = [];
+  const g = (c, v) => L.push(String(c), String(v));
+  g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); g(9, '$INSUNITS'); g(70, 6); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'TABLES'); g(0, 'TABLE'); g(2, 'LAYER'); g(70, 3);
+  for (const [n, col] of [['SITE', 1], ['PARCEL', 8], ['LABEL', 7]]) { g(0, 'LAYER'); g(2, n); g(70, 0); g(62, col); g(6, 'CONTINUOUS'); }
+  g(0, 'ENDTAB'); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+  const poly = (P, layer) => { g(0, 'POLYLINE'); g(8, layer); g(66, 1); g(10, 0); g(20, 0); g(30, 0); g(70, 1); for (const q of P) { g(0, 'VERTEX'); g(8, layer); g(10, r3(q[0] + o[0])); g(20, r3(q[1] + o[1])); g(30, 0); } g(0, 'SEQEND'); g(8, layer); };
+  for (const p of parcels) poly(p.poly, 'PARCEL');
+  if (site && site.length >= 3) poly(site, 'SITE');
+  for (const p of parcels) { if (!p.no) continue; const c = interiorPoint(p.poly); g(0, 'TEXT'); g(8, 'LABEL'); g(10, r3(c[0] + o[0])); g(20, r3(c[1] + o[1])); g(30, 0); g(40, 1); g(1, p.no); g(72, 1); g(73, 2); g(11, r3(c[0] + o[0])); g(21, r3(c[1] + o[1])); g(31, 0); }
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return L.join('\r\n') + '\r\n';
+}
+
+// ---------- 檢核圖（SVG 字串；先畫基地線，各筆地籍線虛線） ----------
+const fmt = (n, d = 2) => Number.isFinite(n) ? n.toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+const pct = d => d === null || d === undefined ? '—' : (d >= 0 ? '+' : '') + (d * 100).toFixed(2) + '%';
+function checkSvgString(cur, title) {
+  const { site, parcels, rec } = cur;
+  const all = site.concat(parcels.flatMap(p => p.poly));
+  const x0 = Math.min(...all.map(q => q[0])), x1 = Math.max(...all.map(q => q[0])), y0 = Math.min(...all.map(q => q[1])), y1 = Math.max(...all.map(q => q[1]));
+  const W = 900, pad = 40, foot = 70, k = Math.min((W - 2 * pad) / (x1 - x0 || 1), 640 / (y1 - y0 || 1)), H = Math.round((y1 - y0) * k + 2 * pad + foot);
+  const P = q => [(pad + (q[0] - x0) * k).toFixed(1), (H - foot - pad - (q[1] - y0) * k).toFixed(1)];
+  const pts = A => A.map(q => P(q).join(',')).join(' ');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const st = new Map(rec.rows.map(r => [r.sec + '|' + r.no, r])), stNo = new Map(rec.rows.map(r => [r.no, r]));
+  const rowOf = p => { const L = splitLabel(p.no); return L.sec ? rec.rows.find(r => r.no === L.no && secEq(r.sec, L.sec)) : stNo.get(L.no); };
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Microsoft JhengHei, Noto Sans TC, sans-serif">`;
+  s += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
+  s += `<polygon points="${pts(site)}" fill="#fbeceb" stroke="none"/>`;
+  for (const p of parcels) { const r = rowOf(p); const bad = r && (r.status === 'bad'); s += `<polygon points="${pts(p.poly)}" fill="${bad ? '#f6c9c5' : 'none'}" stroke="#7a8496" stroke-width="1" stroke-dasharray="5 3"/>`; }
+  s += `<polygon points="${pts(site)}" fill="none" stroke="#b3261e" stroke-width="3" stroke-linejoin="miter"/>`;
+  for (const p of parcels) {
+    const c = P(interiorPoint(p.poly)), r = rowOf(p), a = gArea(p);
+    s += `<text x="${c[0]}" y="${c[1]}" text-anchor="middle" font-size="15" font-weight="700" fill="#1c2330">${esc(p.no || '?')}</text>`;
+    s += `<text x="${c[0]}" y="${(+c[1] + 17).toFixed(1)}" text-anchor="middle" font-size="12" fill="${r && r.status === 'bad' ? '#b3261e' : '#5b6474'}">${fmt(a)}${r && r.reg ? ' / ' + fmt(r.reg) : ''} m²</text>`;
+  }
+  // 比例尺
+  const nice = [1, 2, 5, 10, 20, 50, 100, 200].find(v => v * k >= 80) || 200, bx = pad, by = H - foot + 8;
+  s += `<rect x="${bx}" y="${by}" width="${(nice * k).toFixed(1)}" height="5" fill="#1c2330"/><text x="${bx}" y="${by + 20}" font-size="12" fill="#1c2330">0</text><text x="${(bx + nice * k).toFixed(1)}" y="${by + 20}" font-size="12" text-anchor="middle" fill="#1c2330">${nice} m</text>`;
+  s += `<text x="${W - pad}" y="${by + 6}" text-anchor="end" font-size="13" fill="#1c2330">${esc(title)}</text>`;
+  s += `<text x="${W - pad}" y="${by + 26}" text-anchor="end" font-size="12" fill="#5b6474">基地 ${fmt(cur.siteA)} m²　登記合計 ${fmt(rec.regSum)} m²　差 ${esc(pct(rec.regSum ? cur.siteA / rec.regSum - 1 : null))}</text>`;
+  s += `<line x1="${bx}" y1="${by + 44}" x2="${bx + 26}" y2="${by + 44}" stroke="#b3261e" stroke-width="3"/><text x="${bx + 32}" y="${by + 48}" font-size="12" fill="#5b6474">基地範圍</text>`;
+  s += `<line x1="${bx + 100}" y1="${by + 44}" x2="${bx + 126}" y2="${by + 44}" stroke="#7a8496" stroke-dasharray="5 3"/><text x="${bx + 132}" y="${by + 48}" font-size="12" fill="#5b6474">地籍線（各筆：圖面 / 登記）</text>`;
+  return s + '</svg>';
+}
+
+// 給主表單的 JSON（主表單 web/site-import.js 的 siteJsonToForm 讀這個格式；改格式要一起改版本號）
+function siteJson(cur, created) {
+  return {
+    kind: 'autoplan-site', version: 1, created: created || null, source: cur.g.source, offsetM: cur.g.offset || null, rescale: cur.k,
+    site: { pts: cur.site.map(q => [r3(q[0]), r3(q[1])]), areaM2: r3(cur.siteA) },
+    parcels: cur.rec.rows.map(r => ({ section: r.sec, number: r.no, areaM2: r.reg, zone: r.zone, drawnM2: r.drawn === null ? null : r3(r.drawn), diffPct: r.diff === null ? null : +(r.diff * 100).toFixed(2), status: r.status, poly: (cur.parcels.find(p => { const L = splitLabel(p.no); return L.no === r.no && (!L.sec || secEq(L.sec, r.sec)); }) || {}).poly || null })),
+    totals: { regM2: r3(cur.rec.regSum), drawnM2: r3(cur.rec.drawnSum), siteM2: r3(cur.siteA) }
+  };
+}
+
+
+// ---------- 截圖描地籍（easymap、全國土地使用分區查詢系統；全部在瀏覽器裡算，截圖不上傳） ----------
+// 做法：地籍線（洋紅）與分區界線（棕、黃）當牆；牆上小於 60 px 的碎塊（地號文字）拿掉；在地號裡點一下 → 填色到牆為止；
+// 範圍外擴 2 px 到線中間 → 描邊 → 簡化（2 px）→ 拿掉幾乎直線的點（轉角 < 6° 或偏離 < 4 px）。比例尺用各筆登記面積換算。
+const TR = { img: null, W: 0, H: 0, wall: null, parcels: [], sel: null, drag: null, msg: '' };
+function rgb2hsv(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx / 255];
+}
+function trBuildWall(data, W, H) {
+  const raw = new Uint8Array(W * H);
+  for (let i = 0, p = 0; i < W * H; i++, p += 4) {
+    const [hh, s, v] = rgb2hsv(data[p], data[p + 1], data[p + 2]);
+    const magenta = hh >= 280 && hh <= 340 && s > 0.14 && v > 0.47;   // easymap 的細線反鋸齒後很淡（飽和度 0.15–0.3）
+    const brown = hh >= 10 && hh <= 50 && s > 0.27 && v > 0.23 && v < 0.79;
+    const yellow = hh >= 40 && hh <= 70 && s > 0.47 && v > 0.7;
+    raw[i] = magenta || brown || yellow ? 1 : 0;
+  }
+  const dil = new Uint8Array(W * H);   // 3×3 外擴，補線上的斷點
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let on = 0;
+    for (let dy = -1; dy <= 1 && !on; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H && raw[yy * W + xx]) { on = 1; break; }
+    }
+    dil[y * W + x] = on;
+  }
+  const lab = new Int32Array(W * H), wall = new Uint8Array(W * H), q = new Int32Array(W * H);   // 碎塊（文字）拿掉
+  let id = 0;
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (!dil[s0] || lab[s0]) continue;
+    id++; let h0 = 0, t = 0; q[t++] = s0; lab[s0] = id;
+    let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    while (h0 < t) {
+      const c = q[h0++], cx = c % W, cy = (c / W) | 0;
+      if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
+      const nb = [];
+      if (cx > 0) nb.push(c - 1); if (cx < W - 1) nb.push(c + 1); if (cy > 0) nb.push(c - W); if (cy < H - 1) nb.push(c + W);
+      for (const n of nb) if (dil[n] && !lab[n]) { lab[n] = id; q[t++] = n; }
+    }
+    if (Math.max(x1 - x0, y1 - y0) >= 60) for (let k = 0; k < t; k++) wall[q[k]] = 1;
+  }
+  return wall;
+}
+function trFill(seedX, seedY, wall = TR.wall, guided = false) {   // guided：外圈已經擋住，不用「填到六成畫面」判斷漏出去；wall：擋住填色的像素
+  const { W, H } = TR, n = W * H, m = new Uint8Array(n), q = new Int32Array(n);
+  seedX = Math.round(seedX); seedY = Math.round(seedY);
+  if (!(seedX >= 0 && seedY >= 0 && seedX < W && seedY < H)) return { mask: null, why: '點在截圖外面了' };
+  const s0 = seedY * W + seedX;
+  if (wall[s0]) return { mask: null, why: '點在線上了，請點在地號範圍裡面' };
+  let h0 = 0, t = 0, edge = 0; q[t++] = s0; m[s0] = 1;
+  while (h0 < t) {
+    const c = q[h0++], cx = c % W, cy = (c / W) | 0;
+    if (cx === 0 || cy === 0 || cx === W - 1 || cy === H - 1) edge++;
+    if (cx > 0 && !m[c - 1] && !wall[c - 1]) { m[c - 1] = 1; q[t++] = c - 1; }
+    if (cx < W - 1 && !m[c + 1] && !wall[c + 1]) { m[c + 1] = 1; q[t++] = c + 1; }
+    if (cy > 0 && !m[c - W] && !wall[c - W]) { m[c - W] = 1; q[t++] = c - W; }
+    if (cy < H - 1 && !m[c + W] && !wall[c + W]) { m[c + W] = 1; q[t++] = c + W; }
+  }
+  if ((!guided && t > 0.6 * n) || edge > 40) return { mask: null, why: '這一筆的範圍沒有封閉（地籍線被說明框、圖例遮住，或地號超出截圖）。請關掉說明框、整筆都在畫面裡再截圖' };
+  return { mask: closeMask(grow(m, W, H, 2), W, H, Math.max(3, Math.round(Math.max(W, H) / 220))), why: null };   // 閉合：補平地號文字壓線造成的缺口
+}
+function sqMax(m, W, H, r, val) {   // 方形範圍內有 val 就標 1（列、行各掃兩次）
+  const a = new Uint8Array(W * H), b = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    let last = -1e9; for (let x = 0; x < W; x++) { if (m[y * W + x] === val) last = x; if (x - last <= r) a[y * W + x] = 1; }
+    last = 1e9; for (let x = W - 1; x >= 0; x--) { if (m[y * W + x] === val) last = x; if (last - x <= r) a[y * W + x] = 1; }
+  }
+  for (let x = 0; x < W; x++) {
+    let last = -1e9; for (let y = 0; y < H; y++) { if (a[y * W + x]) last = y; if (y - last <= r) b[y * W + x] = 1; }
+    last = 1e9; for (let y = H - 1; y >= 0; y--) { if (a[y * W + x]) last = y; if (last - y <= r) b[y * W + x] = 1; }
+  }
+  return b;
+}
+function closeMask(m, W, H, r) {   // 先外擴 r 再內縮 r：只填凹進去的窄缺口，外緣不變
+  const d = sqMax(m, W, H, r, 1), e = sqMax(d, W, H, r, 0);
+  for (let i = 0; i < e.length; i++) e[i] = e[i] ? 0 : 1;
+  return e;
+}
+function lineOnly(wall, W, H, guide, L) {   // 只留長直線（地籍線）：壓在線上的地號字、門牌字不算牆。只看 guide 範圍附近
+  const out = new Uint8Array(W * H), D = [];
+  for (let k = 0; k < 32; k++) { const a = k * Math.PI / 32; D.push([Math.cos(a), Math.sin(a)]); }   // 每 5.6°：緩斜線（1:10）也走得完
+  const on = (m, x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < W && y < H && m[y * W + x]; };
+  for (let i = 0; i < W * H; i++) {
+    if (!wall[i] || !guide[i]) continue;
+    const x = i % W, y = (i / W) | 0;
+    for (const [dx, dy] of D) {
+      let a = 0, b = 0;
+      const onw = (u, v) => on(wall, u, v) || on(wall, u - dy, v + dx) || on(wall, u + dy, v - dx);   // 左右各容許 1 px（斜線是階梯狀的）
+      while (a < L && onw(x + dx * (a + 1), y + dy * (a + 1))) a++;
+      while (a + b < L && onw(x - dx * (b + 1), y - dy * (b + 1))) b++;
+      if (a + b >= L) { out[i] = 1; break; }
+    }
+  }
+  const add = [];   // 兩頭都接到長線的短線段（小缺角的短邊）也是地界
+  for (let i = 0; i < W * H; i++) {
+    if (!wall[i] || out[i] || !guide[i]) continue;
+    const x = i % W, y = (i / W) | 0;
+    for (const [dx, dy] of D) {
+      let a = 0, b = 0;
+      while (a < L && on(wall, x + dx * (a + 1), y + dy * (a + 1)) && !on(out, x + dx * (a + 1), y + dy * (a + 1))) a++;
+      while (b < L && on(wall, x - dx * (b + 1), y - dy * (b + 1)) && !on(out, x - dx * (b + 1), y - dy * (b + 1))) b++;
+      if (a < L && b < L && on(out, x + dx * (a + 1), y + dy * (a + 1)) && on(out, x - dx * (b + 1), y - dy * (b + 1))) { add.push(i); break; }
+    }
+  }
+  for (const i of add) out[i] = 1;
+  return out;
+}
+function openMask(m, W, H, r) {   // 先內縮 r 再外擴 r：拿掉比 2r 窄的突出（說明框蓋住地籍線時粉紅會溢出去）
+  const e = sqMax(m, W, H, r, 0); for (let i = 0; i < e.length; i++) e[i] = e[i] ? 0 : 1;
+  return sqMax(e, W, H, r, 1);
+}
+function grow(m, W, H, r) {   // 外擴 r px（到線的中間）
+  let cur = m;
+  for (let k = 0; k < r; k++) {
+    const nx = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      nx[i] = cur[i] || (x > 0 && cur[i - 1]) || (x < W - 1 && cur[i + 1]) || (y > 0 && cur[i - W]) || (y < H - 1 && cur[i + W]) ? 1 : 0;
+    }
+    cur = nx;
+  }
+  return cur;
+}
+function trContour(m, W, H) {   // 像素邊接成封閉圈（範圍在右手邊順時針），取面積最大的那圈＝外框；不會卡住
+  const out = new Map(), key = (x, y) => y * (W + 1) + x;
+  const add = (x1, y1, x2, y2) => { const k = key(x1, y1); const v = out.get(k); if (v) v.push([x2, y2]); else out.set(k, [[x2, y2]]); };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!m[y * W + x]) continue;
+    if (y === 0 || !m[(y - 1) * W + x]) add(x, y, x + 1, y);
+    if (x === W - 1 || !m[y * W + x + 1]) add(x + 1, y, x + 1, y + 1);
+    if (y === H - 1 || !m[(y + 1) * W + x]) add(x + 1, y + 1, x, y + 1);
+    if (x === 0 || !m[y * W + x - 1]) add(x, y + 1, x, y);
+  }
+  let best = [], bestA = 0;
+  for (const [k0, list] of out) {
+    while (list.length) {
+      const sx = k0 % (W + 1), sy = (k0 / (W + 1)) | 0, loop = [[sx, sy]];
+      let [x, y] = list.pop();
+      while (!(x === sx && y === sy)) {
+        loop.push([x, y]);
+        const nx = out.get(key(x, y));
+        if (!nx || !nx.length) break;
+        [x, y] = nx.pop();
+      }
+      const a = Math.abs(shoelace(loop));
+      if (a > bestA) { bestA = a; best = loop; }
+    }
+  }
+  return best;
+}
+function dp(pts, eps) {   // Douglas–Peucker（閉合：先在離起點最遠處切成兩段）
+  const seg = (a, b) => {
+    if (b - a < 2) return [pts[a]];
+    let mi = -1, md = 0; const [x1, y1] = pts[a], [x2, y2] = pts[b], L = Math.hypot(x2 - x1, y2 - y1) || 1;
+    for (let i = a + 1; i < b; i++) { const dd = Math.abs((x2 - x1) * (y1 - pts[i][1]) - (x1 - pts[i][0]) * (y2 - y1)) / L; if (dd > md) { md = dd; mi = i; } }
+    return md > eps ? seg(a, mi).concat(seg(mi, b)) : [pts[a]];
+  };
+  let far = 0, fd = 0;
+  for (let i = 1; i < pts.length; i++) { const dd = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (dd > fd) { fd = dd; far = i; } }
+  pts = pts.concat([pts[0]]);   // 閉合：最後一段（回到起點）也要檢查
+  return seg(0, far).concat(seg(far, pts.length - 1));
+}
+function cleanPoly(P, minTurn = 6, maxDev = 4) {
+  P = P.slice();
+  let changed = true;
+  while (changed && P.length > 3) {
+    changed = false;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[(i - 1 + P.length) % P.length], b = P[i], c = P[(i + 1) % P.length];
+      const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      const turn = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) * 180 / Math.PI;
+      const wx = c[0] - a[0], wy = c[1] - a[1], dev = Math.abs(wx * (b[1] - a[1]) - wy * (b[0] - a[0])) / (Math.hypot(wx, wy) || 1);
+      if (turn < minTurn || dev < maxDev) { P.splice(i, 1); changed = true; break; }
+    }
+  }
+  return P;
+}
+function fitCorners(C, P) {   // 每條邊用邊上所有邊界點擬合直線，相鄰兩線的交點當轉角（點陣轉角會被描成小斜角）
+  const n = P.length, idx = new Map(C.map((q, i) => [q[0] + ',' + q[1], i]));
+  const at = P.map(q => idx.get(q[0] + ',' + q[1]));
+  if (n < 3 || at.some(i => i === undefined)) return P;
+  const lines = P.map((_, k) => {
+    const a = at[k], b = at[(k + 1) % n], len = (b - a + C.length) % C.length, cut = Math.max(3, Math.floor(len * 0.15));
+    if (len - 2 * cut < 4) return null;
+    let sx = 0, sy = 0, m = 0; const pts = [];
+    for (let j = cut; j <= len - cut; j++) { const q = C[(a + j) % C.length]; pts.push(q); sx += q[0]; sy += q[1]; m++; }
+    const cx = sx / m, cy = sy / m; let xx = 0, xy = 0, yy = 0;
+    for (const q of pts) { const dx = q[0] - cx, dy = q[1] - cy; xx += dx * dx; xy += dx * dy; yy += dy * dy; }
+    const th = 0.5 * Math.atan2(2 * xy, xx - yy);
+    return { cx, cy, ux: Math.cos(th), uy: Math.sin(th) };
+  });
+  return P.map((q, k) => {
+    const L1 = lines[(k - 1 + n) % n], L2 = lines[k];
+    if (!L1 || !L2) return q;
+    const den = L1.ux * L2.uy - L1.uy * L2.ux;
+    if (Math.abs(den) < Math.sin(8 * Math.PI / 180)) return q;   // 幾乎平行：保留原點
+    const t = ((L2.cx - L1.cx) * L2.uy - (L2.cy - L1.cy) * L2.ux) / den;
+    const x = L1.cx + t * L1.ux, y = L1.cy + t * L1.uy;
+    return Math.hypot(x - q[0], y - q[1]) > 12 ? q : [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  });
+}
+function trTrace(mask, W = TR.W, H = TR.H) { const C = trContour(mask, W, H); return fitCorners(C, cleanPoly(dp(C, 2))); }
+function rasterPoly(P, W, H) {   // 多邊形 → 點陣（掃描線），合併用
+  const m = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const xs = [];
+    for (let i = 0; i < P.length; i++) {
+      const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length];
+      if ((y1 <= y + 0.5) !== (y2 <= y + 0.5)) xs.push(x1 + (y + 0.5 - y1) * (x2 - x1) / (y2 - y1));
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x <= Math.min(W - 1, Math.floor(xs[k + 1] - 0.5)); x++) m[y * W + x] = 1;
+  }
+  return m;
+}
+const pxArea = P => Math.abs(shoelace(P));
+function trScale() {   // 公尺／像素：用有填登記面積的那幾筆一起換算
+  const ps = TR.parcels.filter(p => Number(p.area) > 0);
+  if (!ps.length) return null;
+  return Math.sqrt(ps.reduce((a, p) => a + Number(p.area), 0) / ps.reduce((a, p) => a + pxArea(p.poly), 0));
+}
+function trUnion() {   // 各筆外擴 3 px 讓相鄰的接起來 → 合併 → 描外框
+  const { W, H } = TR; let u = new Uint8Array(W * H);
+  for (const p of TR.parcels) { const m = rasterPoly(p.poly, W, H); for (let i = 0; i < u.length; i++) if (m[i]) u[i] = 1; }
+  const g = grow(u, W, H, 3);
+  let e = g;   // 再內縮 3 px 回到原邊界
+  for (let k = 0; k < 3; k++) { const nx = new Uint8Array(W * H); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; nx[i] = e[i] && e[i - 1] && e[i + 1] && e[i - W] && e[i + W] ? 1 : 0; } e = nx; }
+  return trTrace(e);
+}
+
+
+// ---------- 多張截圖（easymap 一次只能查一筆：每查一筆截一張） ----------
+// 查詢的那一筆是粉紅底：取最大一片粉紅 → 補掉裡面的字 → 外擴 2 px 到線中間 → 描邊。裡面包著別筆（大洞）要算洞。
+function trHighlight(data, W, H, wall) {   // wall：這張的地籍線（用來分辨大洞是包著別筆還是圖釘）
+  const n = W * H, pk = new Uint8Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const [hh, s, v] = rgb2hsv(data[p], data[p + 1], data[p + 2]);
+    pk[i] = (hh >= 340 || hh <= 20) && s >= 0.12 && s <= 0.5 && v >= 0.75 ? 1 : 0;
+  }
+  const lab = new Int32Array(n), q = new Int32Array(n), size = [0]; let best = 0, bestN = 0, id = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!pk[s0] || lab[s0]) continue;
+    id++; let h0 = 0, t = 0; q[t++] = s0; lab[s0] = id;
+    while (h0 < t) { const c = q[h0++], cx = c % W; for (const m of [cx > 0 ? c - 1 : -1, cx < W - 1 ? c + 1 : -1, c - W, c + W]) if (m >= 0 && m < n && pk[m] && !lab[m]) { lab[m] = id; q[t++] = m; } }
+    size.push(t); if (t > bestN) { bestN = t; best = id; }
+  }
+  if (bestN < 1500) return { mask: null, why: '沒看到粉紅底的查詢結果' };
+  const m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = lab[i] === best ? 1 : 0;
+  const bg = new Uint8Array(n); let h1 = 0, t1 = 0;   // 從圖邊往內填背景；填不到的空白＝洞
+  const pushB = c => { if (!m[c] && !bg[c]) { bg[c] = 1; q[t1++] = c; } };
+  for (let x = 0; x < W; x++) { pushB(x); pushB((H - 1) * W + x); } for (let y = 0; y < H; y++) { pushB(y * W); pushB(y * W + W - 1); }
+  while (h1 < t1) { const c = q[h1++], cx = c % W; if (cx > 0) pushB(c - 1); if (cx < W - 1) pushB(c + 1); if (c >= W) pushB(c - W); if (c < n - W) pushB(c + W); }
+  const seen = new Uint8Array(n); let holes = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (m[s0] || bg[s0] || seen[s0]) continue;
+    let h0 = 0, t = 0; q[t++] = s0; seen[s0] = 1;
+    while (h0 < t) { const c = q[h0++], cx = c % W; for (const k of [cx > 0 ? c - 1 : -1, cx < W - 1 ? c + 1 : -1, c - W, c + W]) if (k >= 0 && k < n && !m[k] && !bg[k] && !seen[k]) { seen[k] = 1; q[t++] = k; } }
+    let edge = 0, onWall = 0;   // 大洞的邊緣大部分是地籍線才是包著別筆；圖釘、文字的邊不是線
+    if (wall && t >= Math.max(400, bestN * 0.02)) for (let k = 0; k < t; k++) { const c = q[k], cx = c % W; if ((cx > 0 && m[c - 1]) || (cx < W - 1 && m[c + 1]) || (c >= W && m[c - W]) || (c < n - W && m[c + W])) { edge++; if (wall[c]) onWall++; } }
+    if (t >= Math.max(400, bestN * 0.02) && (!wall || onWall >= 0.6 * edge)) holes++;
+    else for (let k = 0; k < t; k++) m[q[k]] = 1;   // 字、圖釘、小建物框：補起來
+  }
+  let edge = 0, area = 0; for (let i = 0; i < n; i++) if (m[i]) { area++; const x = i % W, y = (i / W) | 0; if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge++; }
+  if (edge > 8) return { mask: null, why: '粉紅底那一筆碰到截圖邊緣（可能被切掉），請縮小一點讓整筆在畫面裡' };
+  const dist = new Int32Array(n); let seed = 0;   // 離粉紅邊最遠的點＝之後當成「點一下」的位置
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (m[i] && !(wall && wall[i])) dist[i] = 1 + Math.min(x > 0 ? dist[i - 1] : 0, y > 0 ? dist[i - W] : 0); }   // 線色（地號字）當成邊：種子要離字也遠
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (!m[i] || (wall && wall[i])) continue; dist[i] = Math.min(dist[i], 1 + Math.min(x < W - 1 ? dist[i + 1] : 0, y < H - 1 ? dist[i + W] : 0)); if (dist[i] > dist[seed]) seed = i; }
+  return { mask: closeMask(grow(m, W, H, 2), W, H, Math.max(3, Math.round(Math.max(W, H) / 220))), holes, area, core: m, seed: [seed % W, (seed / W) | 0], lab, size, best, bestN, why: null };
+}
+// 對位：B 張的像素 × s ＋ (tx, ty) ＝ A 張的像素（easymap 正北朝上，只有縮放和平移）。
+// 用地籍線（牆）比對：先縮小 8 倍做相位相關找平移，再在原尺寸微調；兩張互相檢查線重疊的比例。
+function fft1(re, im, off, stride, n, inv) {
+  for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { const a = off + i * stride, c = off + j * stride; let t = re[a]; re[a] = re[c]; re[c] = t; t = im[a]; im[a] = im[c]; im[c] = t; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (inv ? 2 : -2) * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) {
+      const a = off + (i + k) * stride, b = off + (i + k + len / 2) * stride, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } }
+  }
+}
+function fft2(re, im, N, M, inv) { for (let y = 0; y < M; y++) fft1(re, im, y * N, 1, N, inv); for (let x = 0; x < N; x++) fft1(re, im, x, N, M, inv); }
+function regPrep(sh) {
+  if (sh.reg) return sh.reg;
+  const { W, H, wall } = sh, pts = []; for (let i = 0; i < W * H; i++) if (wall[i]) pts.push(i);
+  return (sh.reg = { W, H, wall, pts: Int32Array.from(pts), dil: grow(wall, W, H, 3) });
+}
+function regFrac(A, B, s, tx, ty, onA, maxN) {   // B 的線點換到 A 上，落在 A 線上的比例
+  const P = B.pts, L = P.length, step = Math.max(1, Math.floor(L / maxN)), BW = B.W, AW = A.W, AH = A.H; let n = 0, h = 0;
+  for (let k = 0; k < L; k += step) {
+    const i = P[k], y = (i / BW) | 0, X = (s * (i - y * BW) + tx + 0.5) | 0, Y = (s * y + ty + 0.5) | 0;
+    if (X < 0 || Y < 0 || X >= AW || Y >= AH) continue; n++; h += onA[Y * AW + X];
+  }
+  return { n: n * step, f: n ? h / n : 0 };
+}
+function regScore(A, B, s, tx, ty, fine, maxN = 6000) {   // 雙向：A→B 也要對得上，避免 B 線很少時亂對
+  const ab = regFrac(A, B, s, tx, ty, fine ? A.wall : A.dil, maxN), ba = regFrac(B, A, 1 / s, -tx / s, -ty / s, fine ? B.wall : B.dil, maxN);
+  return { f: Math.min(ab.f, ba.f), hi: Math.max(ab.f, ba.f), n: Math.min(ab.n, ba.n) };
+}
+function regPeaks(A, B, s, d) {
+  const wa = Math.ceil(A.W / d), ha = Math.ceil(A.H / d), wb = Math.ceil(B.W * s / d) + 1, hb = Math.ceil(B.H * s / d) + 1;
+  let N = 1, M = 1; while (N < wa + wb) N <<= 1; while (M < ha + hb) M <<= 1;
+  if (N * M > (1 << 22)) return [];   // 太大（比例猜錯）就跳過，免得記憶體爆掉
+  const ar = new Float64Array(N * M), ai = new Float64Array(N * M), br = new Float64Array(N * M), bi = new Float64Array(N * M);
+  for (const i of A.pts) ar[((i / A.W | 0) / d | 0) * N + ((i % A.W) / d | 0)] = 1;
+  for (const i of B.pts) br[(s * (i / B.W | 0) / d | 0) * N + (s * (i % B.W) / d | 0)] = 1;
+  fft2(ar, ai, N, M, false); fft2(br, bi, N, M, false);
+  for (let k = 0; k < N * M; k++) { const r = ar[k] * br[k] + ai[k] * bi[k], im = ai[k] * br[k] - ar[k] * bi[k], m = Math.hypot(r, im) + 1e-9; ar[k] = r / m; ai[k] = im / m; }
+  fft2(ar, ai, N, M, true);
+  const out = [];
+  for (let pass = 0; pass < 3; pass++) {
+    let bk = -1, bv = -Infinity; for (let k = 0; k < N * M; k++) if (ar[k] > bv) { bv = ar[k]; bk = k; }
+    let u = bk % N, v = (bk / N) | 0; out.push({ s, tx: (u >= wa ? u - N : u) * d, ty: (v >= ha ? v - M : v) * d, peak: bv });   // 合理的平移在 (−wb, wa) 之間
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) ar[((v + dy + M) % M) * N + (u + dx + N) % N] = -Infinity;
+  }
+  return out;
+}
+function regRefine(A, B, c, d) {   // d：粗找時的縮小倍數（平移誤差約 ±d px）
+  let best = Object.assign({}, c, regScore(A, B, c.s, c.tx, c.ty, false, 2000));
+  for (const [R, st, fine, N] of [[Math.ceil(d * 1.5 / 3) * 3, 3, false, 2000], [2, 1, true, 4000]]) {
+    if (fine) best = Object.assign(best, regScore(A, B, best.s, best.tx, best.ty, true, N));
+    const c0 = best;
+    for (let dy = -R; dy <= R; dy += st) for (let dx = -R; dx <= R; dx += st) {
+      if (!dx && !dy) continue;
+      const r = regScore(A, B, c0.s, c0.tx + dx, c0.ty + dy, fine, N);
+      if (r.f > best.f) best = Object.assign({ s: c0.s, tx: c0.tx + dx, ty: c0.ty + dy }, r);
+    }
+  }
+  for (const k0 of [0.008, 0.004, 0.002, 0.001]) {   // 比例微調到 0.1%：比例差 1% 面積就差 2%
+    let moved = true;
+    while (moved) {
+      moved = false; const c0 = best;
+      for (const k of [-k0, k0]) {
+        const s = c0.s * (1 + k), cx = A.W / 2, cy = A.H / 2;   // 繞 A 的中心縮放，平移跟著補
+        const tx = cx - (cx - c0.tx) * s / c0.s, ty = cy - (cy - c0.ty) * s / c0.s;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const r = regScore(A, B, s, tx + dx, ty + dy, true, 6000); if (r.f > best.f + 1e-4) { best = Object.assign({ s, tx: tx + dx, ty: ty + dy }, r); moved = true; } }
+      }
+    }
+  }
+  return Object.assign(best, regScore(A, B, best.s, best.tx, best.ty, true, 20000));
+}
+const REG_OK = 0.6;
+// 對上：兩個方向的線都有 60% 重疊；或一張的線 85% 以上落在另一張線上、反過來也有 45%（例如查詢結果框擋住一張的一部分）
+const regOk = r => r.n > 300 && (r.f >= REG_OK || (r.hi >= 0.85 && r.f >= 0.45));
+// 重疊的證據要夠：重疊範圍兩個方向都要有一定寬度，對上的線點也要在兩個方向都散開（只有一條直路重疊時，順著路滑動都對得上）
+function regSupport(A, B, r) {
+  const x0 = Math.max(0, r.tx), y0 = Math.max(0, r.ty), x1 = Math.min(A.W, r.tx + r.s * B.W), y1 = Math.min(A.H, r.ty + r.s * B.H), ow = x1 - x0, oh = y1 - y0;
+  if (!(ow >= 0.15 * Math.min(A.W, r.s * B.W) && oh >= 0.15 * Math.min(A.H, r.s * B.H))) return false;
+  const P = B.pts, step = Math.max(1, Math.floor(P.length / 20000)); let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0;
+  for (let k = 0; k < P.length; k += step) {
+    const i = P[k], y = (i / B.W) | 0, X = (r.s * (i - y * B.W) + r.tx + 0.5) | 0, Y = (r.s * y + r.ty + 0.5) | 0;
+    if (X < 0 || Y < 0 || X >= A.W || Y >= A.H || !A.wall[Y * A.W + X]) continue;
+    n++; sx += X; sy += Y; sxx += X * X; syy += Y * Y;
+  }
+  if (n < 200) return false;
+  const vx = sxx / n - (sx / n) ** 2, vy = syy / n - (sy / n) ** 2;
+  return Math.sqrt(Math.max(0, vx)) >= 0.12 * ow && Math.sqrt(Math.max(0, vy)) >= 0.12 * oh;
+}
+function trRegister(A0, B0, guess) {   // 回傳 { ok, s, tx, ty, f, hi }：B 的像素換到 A
+  const A = regPrep(A0), B = regPrep(B0);
+  if (A.pts.length < 300 || B.pts.length < 300) return { ok: false, f: 0, hi: 0, n: 0, why: 'lines' };   // 幾乎沒有地籍線：不用找了
+  const g = Number.isFinite(guess) && guess >= 0.3 && guess <= 3.5 && Math.abs(guess - 1) > 0.01 ? guess : null;   // 地號帶錯時比例會猜得很離譜
+  const sets = [[[1], 8], [g ? [-2, -1, 0, 1, 2].map(k => g * (1 + 0.02 * k)) : [], 8],
+    [Array.from({ length: 49 }, (_, i) => Math.pow(2, (i - 24) / 16)), 16]];   // 都不行：0.35–2.8 倍全部找一遍（約 4% 一格）
+  let best = { f: 0, hi: 0, n: 0, ok: false };
+  for (const [set, d] of sets) {
+    const cand = [];
+    for (const s of set) for (const c of regPeaks(A, B, s, d)) {   // 粗找的平移差到 ±d px：先在附近找一下最好的分數再排名
+      let b = null; const st = Math.ceil(d / 3);
+      for (let dy = -d; dy <= d; dy += st) for (let dx = -d; dx <= d; dx += st) { const r = regScore(A, B, s, c.tx + dx, c.ty + dy, false, 800); if (r.n > 300 && (!b || r.f + r.hi > b.f + b.hi)) b = Object.assign({ s, tx: c.tx + dx, ty: c.ty + dy }, r); }
+      if (b) cand.push(b);
+    }
+    cand.sort((a, b) => b.f + b.hi - a.f - a.hi);
+    for (const c of cand.slice(0, 3)) {
+      const r = regRefine(A, B, c, d); r.ok = regOk(r) && regSupport(A, B, r);
+      if ((r.ok && !best.ok) || (r.ok === best.ok && r.f > best.f)) best = r;   // 合格的優先，再比分數
+    }
+    if (best.ok && best.f >= REG_OK + 0.1) break;
+  }
+  return best;
+}
+// 自動描查詢那一筆：用粉紅底找到位置，再用一般的「點一下填色」描（舊版 easymap 粉紅底會蓋過線，直接描粉紅會偏大）；
+// 填色被裡面的線切開（面積不到粉紅的 85%）或超出時，才改用粉紅範圍。要先把 TR 的 W、H、wall 設成這一張。
+function segDist(x, y, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)) : 0; return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); }
+function dropStairs(P, data, W, H) {   // 地號字壓在線上會描出兩小段的階梯：兩側長邊延長相交，階梯裡大多是粉紅或線色（字）才改成交點；裡面是白底（別筆）就保留
+  const s = Math.max(12, Math.round(Math.max(W, H) / 80)), len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const inkish = i => { const [h, sa, v] = rgb2hsv(data[4 * i], data[4 * i + 1], data[4 * i + 2]); return (h >= 280 || h <= 20) && sa >= 0.12 && v >= 0.4; };
+  let Q = P.slice(), changed = true;
+  while (changed && Q.length >= 5) {
+    changed = false;
+    for (let i = 0; i < Q.length && Q.length >= 5; i++) {
+      const n = Q.length, a0 = Q[(i - 1 + n) % n], a = Q[i], b = Q[(i + 1) % n], c = Q[(i + 2) % n], c1 = Q[(i + 3) % n];
+      if (!(len(a, b) < s && len(b, c) < s && len(a0, a) >= 1.5 * s && len(c, c1) >= 1.5 * s)) continue;
+      const ux = a[0] - a0[0], uy = a[1] - a0[1], vx = c1[0] - c[0], vy = c1[1] - c[1], den = ux * vy - uy * vx;
+      if (Math.abs(den) < Math.sin(15 * Math.PI / 180) * Math.hypot(ux, uy) * Math.hypot(vx, vy)) continue;
+      const t = ((c[0] - a0[0]) * vy - (c[1] - a0[1]) * vx) / den, X = [a0[0] + t * ux, a0[1] + t * uy];
+      if (len(X, a) > 2 * s || len(X, c) > 2 * s) continue;
+      const keep = Q.filter((q, k) => k !== i && k !== (i + 1) % n && k !== (i + 2) % n), at = keep.indexOf(a0) + 1;
+      keep.splice(at, 0, [Math.round(X[0] * 10) / 10, Math.round(X[1] * 10) / 10]);
+      if (pxArea(keep) <= pxArea(Q)) continue;   // 只補凹進去的缺口，不切掉往外凸的一階
+      const R = [a, b, c, X], xs = R.map(q => q[0]), ys = R.map(q => q[1]); let tot = 0, ink = 0;
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(H - 1, Math.ceil(Math.max(...ys))); y++)
+        for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(W - 1, Math.ceil(Math.max(...xs))); x++)   // 邊上 3 px 是線本身，不算
+          if (pointInPoly(x + 0.5, y + 0.5, R) && R.every((q, k) => segDist(x + 0.5, y + 0.5, q, R[(k + 1) % 4]) > 3)) { tot++; if (inkish(y * W + x)) ink++; }
+      if (tot < 8 || ink < 0.6 * tot) continue;   // 看不出是字就保留原本的點
+      Q = keep; changed = true; break;
+    }
+  }
+  return Q;
+}
+function trAuto(data) {
+  const r = trHighlight(data, TR.W, TR.H, TR.wall); if (!r.mask) return { poly: null, why: r.why };
+  const f = trFill(r.seed[0], r.seed[1]), fp = f.mask ? trTrace(f.mask) : null, a = fp ? pxArea(fp) : 0;
+  let normal = null;
+  if (fp) {   // 粉紅被白條、標示切成幾塊時：填色範圍裡大部分在內的粉紅塊都要算進來
+    const inside = new Int32Array(r.size.length); for (let i = 0; i < r.lab.length; i++) if (r.lab[i] && f.mask[i]) inside[r.lab[i]]++;
+    let pink = r.area; for (let k = 1; k < r.size.length; k++) if (k !== r.best && r.size[k] >= 200 && inside[k] >= 0.5 * r.size[k]) pink += r.size[k] * r.area / r.bestN;
+    if (inside[r.best] >= 0.85 * r.bestN && a >= 0.85 * pink && a <= 1.12 * pink)
+      normal = { poly: dropStairs(fp, data, TR.W, TR.H), holes: Math.max(r.holes, countHoles(f.mask, TR.W, TR.H, TR.wall)), how: 'fill' };   // 粉紅看得出包著別筆、填色卻漏進去時，以粉紅為準算洞
+  }
+  {   // 一律再做「限制在粉紅外圈」的填色：說明框蓋住地籍線時一般填色會漏出去（太大），或只漏一點點、多出一個凸角：限制在粉紅範圍外圈 2 px 內再填一次，圖示、壓線文字的缺口照樣填到線上
+    const { W, H, wall } = TR, n = W * H, R = Math.max(16, Math.round(Math.max(W, H) / 50)), ro = Math.max(4, Math.round(Math.max(W, H) / 330));
+    const near = sqMax(r.core, W, H, R, 1), keep = new Uint8Array(r.size.length); keep[r.best] = 1;   // 說明框把粉紅切成幾塊：附近的大塊也算
+    for (let i = 0; i < n; i++) { const k = r.lab[i]; if (k && !keep[k] && near[i] && r.size[k] >= Math.max(400, 0.02 * r.bestN)) keep[k] = 1; }
+    const core = new Uint8Array(n); let pinkN = 0, coreN = 0;
+    for (let i = 0; i < n; i++) { const k = r.lab[i], kp = k && keep[k]; if (kp) pinkN++; if (r.core[i] || kp) { core[i] = 1; coreN++; } }
+    const guide = grow(closeMask(openMask(core, W, H, ro), W, H, R), W, H, 2), blk = new Uint8Array(n);
+    const line = lineOnly(wall, W, H, grow(guide, W, H, 2), Math.max(24, Math.round(Math.max(W, H) / 75)));
+    for (let i = 0; i < n; i++) blk[i] = line[i] || !guide[i] ? 1 : 0;
+    if (normal) {   // 一般填色只從說明框的縫漏出一小角（細細凸出、又在粉紅外圈外）才改用限制範圍的；否則一般填色較準（線完整時會填到字下面的角）
+      const op = openMask(f.mask, W, H, ro); let spur = 0;
+      for (let i = 0; i < n; i++) if (f.mask[i] && !op[i] && !guide[i]) spur++;
+      if (typeof DBG !== 'undefined') DBG.spur = spur;
+      if (spur < 30) return normal;
+    }
+    const g = trFill(r.seed[0], r.seed[1], blk, true), gp = g.mask ? trTrace(g.mask) : null;
+    let inP = 0, inC = 0; if (gp) for (let i = 0; i < n; i++) if (g.mask[i]) { if (r.lab[i] && keep[r.lab[i]]) inP++; if (core[i]) inC++; }
+    let gN = 0; if (gp) for (let i = 0; i < n; i++) if (g.mask[i]) gN++;   // 用填到的像素比（包著的別筆不算面積）
+    if (gp && inP >= 0.95 * pinkN && inC >= 0.9 * coreN && gN >= 0.85 * coreN && gN <= 1.12 * coreN)   // 粉紅要幾乎全包進去：開運算切掉的一塊不能就這樣漏掉
+      return { poly: dropStairs(gp, data, W, H), holes: Math.max(r.holes, countHoles(g.mask, W, H, wall), normal ? normal.holes : 0), how: 'fill-guided' };
+  }
+  return normal || { poly: trTrace(r.mask), holes: r.holes, how: 'pink' };   // 舊版 easymap 粉紅蓋過線（比線還大）：限制範圍那個不採用，用一般填色
+}
+// 合併（同描圖程式的 trUnion），另外數合併後分成幾塊：不相連時基地只取最大塊，要警告
+function trUnionInfo(polys, W, H, r = 3) {   // polys：同一個像素座標系的各筆；r：相鄰兩筆之間容許的縫（格）
+  const u = new Uint8Array(W * H);
+  for (const P of polys) { const m = rasterPoly(P, W, H); for (let i = 0; i < u.length; i++) if (m[i]) u[i] = 1; }
+  let e = grow(u, W, H, r);
+  for (let k = 0; k < r; k++) { const nx = new Uint8Array(W * H); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; nx[i] = e[i] && e[i - 1] && e[i + 1] && e[i - W] && e[i + W] ? 1 : 0; } e = nx; }
+  const seen = new Uint8Array(W * H), q = new Int32Array(W * H); let parts = 0;
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (!e[s0] || seen[s0]) continue;
+    let h0 = 0, t = 0; q[t++] = s0; seen[s0] = 1;
+    while (h0 < t) { const c = q[h0++], cx = c % W; for (const n of [cx > 0 ? c - 1 : -1, cx < W - 1 ? c + 1 : -1, c - W, c + W]) if (n >= 0 && n < W * H && e[n] && !seen[n]) { seen[n] = 1; q[t++] = n; } }
+    parts++; for (let k = 0; k < t; k++) seen[q[k]] = parts + 1;   // 標上第幾塊
+  }
+  const got = new Set(); let lost = 0;   // 每一筆落在哪一塊：小塊也算（縮小格子時小筆不能被吞掉）
+  for (const P of polys) {
+    const c = interiorPoint(P); let id = 0;
+    for (let rr = 0; rr <= 3 && !id; rr++) for (let dy = -rr; dy <= rr && !id; dy++) for (let dx = -rr; dx <= rr && !id; dx++) { const x = Math.round(c[0] - 0.5) + dx, y = Math.round(c[1] - 0.5) + dy; if (x >= 0 && y >= 0 && x < W && y < H && seen[y * W + x] > 1) id = seen[y * W + x]; }
+    if (id) got.add(id); else lost++;
+  }
+  return { poly: trTrace(e, W, H), parts: got.size + lost, holes: countHoles(e, W, H) };
+}
+// 洞：從圖邊往內填背景，填不到又不是地的那一片（大於 50 px）
+function countHoles(e, W, H, wall) {   // wall：只算圍住一片空地（不是線本身）的洞，避免把伸進來的線頭當洞
+  const q = new Int32Array(W * H), bg = new Uint8Array(W * H); let h1 = 0, t1 = 0;
+  const pushB = c => { if (!e[c] && !bg[c]) { bg[c] = 1; q[t1++] = c; } };
+  for (let x = 0; x < W; x++) { pushB(x); pushB((H - 1) * W + x); } for (let y = 0; y < H; y++) { pushB(y * W); pushB(y * W + W - 1); }
+  while (h1 < t1) { const c = q[h1++], cx = c % W; if (cx > 0) pushB(c - 1); if (cx < W - 1) pushB(c + 1); if (c >= W) pushB(c - W); if (c < W * (H - 1)) pushB(c + W); }
+  let holes = 0, A = 0; const sh = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) if (e[i]) A++;
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (e[s0] || bg[s0] || sh[s0]) continue;
+    let h0 = 0, t = 0; q[t++] = s0; sh[s0] = 1;
+    while (h0 < t) { const c = q[h0++], cx = c % W; for (const n of [cx > 0 ? c - 1 : -1, cx < W - 1 ? c + 1 : -1, c - W, c + W]) if (n >= 0 && n < W * H && !e[n] && !bg[n] && !sh[n]) { sh[n] = 1; q[t++] = n; } }
+    let open = t; if (wall) { open = 0; for (let k = 0; k < t; k++) if (!wall[q[k]]) open++; }
+    if (open > Math.max(50, 0.01 * A)) holes++;   // 地號字的封閉筆畫（0、8、方框）不算：包著的別筆至少要有這一筆的 1%
+  }
+  return holes;
+}
+
+const tf = (P, T) => P.map(q => [T.s * q[0] + T.tx, T.s * q[1] + T.ty]);
+const compose = (A, r) => ({ s: A.s * r.s, tx: A.s * r.tx + A.tx, ty: A.s * r.ty + A.ty });   // 先 B→A，再 A→第 1 張
+// 各張描好的各筆換到第 1 張的像素再合併。its：[{ poly, T, holes, area, key }]（key：對到清單哪一列，同一列分成幾塊時面積只算一次）
+// one：所有筆都來自同一張時給那張的 [W, H]：在那張自己的像素上合併再換座標（和只有一張時結果一樣）
+function trScaleOf(its) {   // 公尺／像素（基準那張的像素）：同一列分成幾塊時登記面積只算一次
+  const reg = new Map(); let px = 0; its.forEach(o => { if (Number(o.area) > 0) { reg.set(o.key || o.poly, Number(o.area)); px += pxArea(o.poly) * o.T.s * o.T.s; } });
+  let sum = 0; reg.forEach(v => { sum += v; }); return px > 0 ? Math.sqrt(sum / px) : null;
+}
+function offsetPoly(P, d) {   // 各邊平行外推 d（負＝內縮），轉角維持尖角（兩條平移後的邊相交）
+  const n = P.length, sg = shoelace(P) > 0 ? 1 : -1, L = [];
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey) || 1;
+    const nx = sg * ey / l, ny = -sg * ex / l;   // 往外的法向
+    L.push({ x: a[0] + nx * d, y: a[1] + ny * d, ux: ex / l, uy: ey / l, nx, ny });
+  }
+  return P.map((q, i) => {
+    const A = L[(i - 1 + n) % n], B = L[i], den = A.ux * B.uy - A.uy * B.ux;
+    if (Math.abs(den) < 0.05) return [q[0] + B.nx * d, q[1] + B.ny * d];   // 幾乎共線
+    const t = ((B.x - A.x) * B.uy - (B.y - A.y) * B.ux) / den;
+    return [A.x + t * A.ux, A.y + t * A.uy];
+  });
+}
+function fitAreas(its, maxDiff = 0.08) {   // 各筆的邊平行外推／內縮，讓描繪面積＝登記面積（線寬、描在線內外造成的差）。差太多（可能描錯）的不動
+  const groups = new Map();
+  its.forEach(o => { if (Number(o.area) > 0) { const k = o.key || o; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); } });
+  const res = new Map(), skip = new Set();
+  for (let round = 0; round < 6; round++) {
+    const s = trScaleOf(its); if (!s) break;
+    groups.forEach((G, k) => {
+      if (skip.has(k)) return;
+      const reg = Number(G[0].area), A = G.reduce((a, o) => a + pxArea(o.poly) * o.T.s * o.T.s, 0) * s * s;
+      if (round === 0 && Math.abs(A / reg - 1) > maxDiff) { skip.add(k); return; }
+      const per = G.reduce((a, o) => a + o.poly.reduce((b, q, i) => { const r = o.poly[(i + 1) % o.poly.length]; return b + Math.hypot(r[0] - q[0], r[1] - q[1]); }, 0) * o.T.s, 0) * s;
+      const dm = (reg - A) / per;   // 公尺
+      G.forEach(o => { o.poly = offsetPoly(o.poly, dm / (s * o.T.s)); });
+      res.set(k, (res.get(k) || 0) + dm);
+    });
+  }
+  return { moved: res, skipped: skip };
+}
+function seamShift(fixed, moving, tol) {   // 兩張描的相鄰兩筆，共用邊之間的縫／重疊（對位誤差幾 px）：找 moving 那張要平移多少（基準像素）讓共用邊貼齊
+  const edges = Ps => Ps.flatMap(P => { const sg = shoelace(P) > 0 ? 1 : -1; return P.map((a, i) => { const b = P[(i + 1) % P.length], ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey); return l < 1e-9 ? null : { a, b, l, ux: ex / l, uy: ey / l, nx: sg * ey / l, ny: -sg * ex / l }; }).filter(Boolean); });
+  const E1 = edges(fixed), E2 = edges(moving); let a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0, wsum = 0;
+  for (const e of E1) for (const f of E2) {
+    if (e.nx * f.nx + e.ny * f.ny > -0.998) continue;   // 方向要相反（相鄰兩筆的共用邊），夾角 < 3.6°
+    const t0 = (f.a[0] - e.a[0]) * e.ux + (f.a[1] - e.a[1]) * e.uy, t1 = (f.b[0] - e.a[0]) * e.ux + (f.b[1] - e.a[1]) * e.uy;
+    const lo = Math.max(0, Math.min(t0, t1)), hi = Math.min(e.l, Math.max(t0, t1)), ov = hi - lo;
+    if (ov < Math.max(10, 0.2 * Math.min(e.l, f.l))) continue;
+    const mx = (f.a[0] + f.b[0]) / 2, my = (f.a[1] + f.b[1]) / 2, g = (mx - e.a[0]) * e.nx + (my - e.a[1]) * e.ny;   // >0：有縫
+    if (Math.abs(g) > tol) continue;
+    a11 += ov * e.nx * e.nx; a12 += ov * e.nx * e.ny; a22 += ov * e.ny * e.ny; b1 -= ov * g * e.nx; b2 -= ov * g * e.ny; wsum += ov;
+  }
+  if (!wsum) return null;
+  const lam = 1e-3 * wsum; a11 += lam; a22 += lam;   // 只有一個方向的共用邊時，沿邊方向不動
+  const det = a11 * a22 - a12 * a12, dx = (b1 * a22 - b2 * a12) / det, dy = (a11 * b2 - a12 * b1) / det;
+  return Math.hypot(dx, dy) <= tol ? [dx, dy] : null;
+}
+function tidyOutline(P, parts) {   // 合併外框：兩筆在不同張描的轉角差幾 px 會多出小折角 → 短於外框對角線 1% 的邊拿掉（兩側邊延長相交），再去掉幾乎共線的點
+  const xs = P.map(q => q[0]), ys = P.map(q => q[1]), diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), t = 0.01 * diag, tol = Math.max(1.5, 0.003 * diag);
+  const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const own = (a, b) => (parts || []).some(R => R.some((q, k) => { const q2 = R[(k + 1) % R.length]; return (d(a, q) < tol && d(b, q2) < tol) || (d(a, q2) < tol && d(b, q) < tol); }));   // 某一筆自己的邊（窄長基地的短邊）不動
+  const V = (parts || []).flat();   // 外框的轉角先吸到最近的各筆轉角（點陣合併描出來的轉角會偏幾 px）
+  let Q = P.map(q => { let b = null, bd = t; for (const v of V) { const e = d(q, v); if (e < bd) { bd = e; b = v; } } return b ? [b[0], b[1]] : q; }).filter((q, i, A) => d(q, A[(i + 1) % A.length]) > 1e-9);
+  const skip = new Set();
+  for (;;) {
+    const n = Q.length; if (n <= 3) break;
+    let k = -1, best = t; for (let i = 0; i < n; i++) { const a = Q[i], b = Q[(i + 1) % n], l = d(a, b); if (l < best && !skip.has(a[0] + ',' + a[1] + ';' + b[0] + ',' + b[1])) { best = l; k = i; } }
+    if (k < 0) break;
+    const a0 = Q[(k - 1 + n) % n], a = Q[k], b = Q[(k + 1) % n], b1 = Q[(k + 2) % n], key = a[0] + ',' + a[1] + ';' + b[0] + ',' + b[1];
+    if (own(a, b)) { skip.add(key); continue; }
+    const ux = a[0] - a0[0], uy = a[1] - a0[1], vx = b1[0] - b[0], vy = b1[1] - b[1], den = ux * vy - uy * vx;
+    let X = null;
+    if (Math.abs(den) > 1e-9) { const u = ((b[0] - a0[0]) * vy - (b[1] - a0[1]) * vx) / den, Y = [a0[0] + u * ux, a0[1] + u * uy]; if (d(Y, a) < 2 * t && d(Y, b) < 2 * t) X = Y; }
+    if (!X && Math.abs(den) <= 0.05 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) X = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];   // 兩側邊幾乎平行（錯開幾 px）：取中點
+    if (!X) { skip.add(key); continue; }
+    const j = (k + 1) % n; Q = Q.map((q, i) => i === k ? X : q).filter((q, i) => i !== j);
+  }
+  for (let changed = true; changed && Q.length > 3;) {   // 共線點：離前後兩點連線很近、而且投影落在兩點之間才拿掉（不會削掉尖角）
+    changed = false;
+    for (let i = 0; i < Q.length; i++) {
+      const n = Q.length, a = Q[(i - 1 + n) % n], b = Q[i], c = Q[(i + 1) % n], wx = c[0] - a[0], wy = c[1] - a[1], L2 = wx * wx + wy * wy;
+      if (!L2) continue;
+      const u = ((b[0] - a[0]) * wx + (b[1] - a[1]) * wy) / L2, dev = Math.abs(wx * (b[1] - a[1]) - wy * (b[0] - a[0])) / Math.sqrt(L2);
+      if (u > 0 && u < 1 && dev < 0.004 * diag) { Q.splice(i, 1); changed = true; break; }
+    }
+  }
+  return Q;
+}
+function trMergeShots(its, one) {
+  const P = its.map(o => tf(o.poly, o.T)), hs = its.reduce((a, o) => a + (o.holes || 0), 0);
+  const s = trScaleOf(its);
+  if (P.length === 1) return { P, poly: P[0], parts: 1, holes: hs, s };
+  if (one) { const G = trUnionInfo(its.map(o => o.poly), one[0], one[1]); return { P, poly: tidyOutline(tf(G.poly, its[0].T), P), parts: G.parts, holes: G.holes + hs, s }; }
+  const all = P.flat(), ox = Math.min(...all.map(q => q[0])) - 12, oy = Math.min(...all.map(q => q[1])) - 12;   // 開一張夠大的格子（最長邊不超過 3000 格）
+  const bw = Math.max(...all.map(q => q[0])) - ox + 12, bh = Math.max(...all.map(q => q[1])) - oy + 12, g = Math.min(1.5, 3000 / Math.max(bw, bh));
+  const smax = Math.max(1, ...its.map(o => o.T.s)), r = Math.max(3, Math.ceil((2 + 3 * smax) * g));   // 不同張描的兩筆，邊各差約 1.5 張內像素：較粗的那張換算過來縫會比較大
+  const G = trUnionInfo(P.map(Q => Q.map(q => [(q[0] - ox) * g, (q[1] - oy) * g])), Math.ceil(bw * g), Math.ceil(bh * g), r);
+  return { P, poly: tidyOutline(G.poly.map(q => [q[0] / g + ox, q[1] / g + oy]), P), parts: G.parts, holes: G.holes + hs, s };
+}
+function pickNoByArea(ga, rows, used) {   // 面積最接近（差 5% 內）、還沒用過的地號；沒有就回空字串
+  let best = null;
+  rows.forEach(r => { if (!r.no || used.has(normNo(r.no)) || !(Number(r.area) > 0)) return; const e = Math.abs(ga / Number(r.area) - 1); if (e < 0.05 && (!best || e < best.e)) best = { no: normNo(r.no), e }; });
+  return best ? best.no : '';
+}
+// 新加的自動描繪重新帶地號（依序處理，每改一筆就更新它的登記面積）：已有別筆算得出比例時挑面積最接近的未用地號；
+// 挑不到而原本的地號已被別筆用掉，就換成第一個還沒用的地號。items：[{ p, T }]，p.fresh＝新加的；還沒對上的保留 fresh 等對上再算
+function renumberFresh(items, rows) {
+  const areaOf = no => { const r = rows.find(r => r.no && normNo(r.no) === normNo(no)); return r && Number(r.area) > 0 ? Number(r.area) : ''; };
+  for (const o of items.filter(o => o.p.fresh)) {
+    if (!o.T) continue;
+    const others = items.filter(k => k !== o && !k.p.fresh), used = new Set(others.map(k => normNo(k.p.no)));
+    const known = others.filter(k => k.T && Number(k.p.area) > 0);
+    let no = '';
+    if (known.length) {
+      const mpp = Math.sqrt(known.reduce((a, k) => a + Number(k.p.area), 0) / known.reduce((a, k) => a + pxArea(k.p.poly) * k.T.s * k.T.s, 0));
+      no = pickNoByArea(pxArea(o.p.poly) * Math.pow(mpp * o.T.s, 2), rows, used);
+    }
+    if (!no && (!o.p.no || used.has(normNo(o.p.no)))) { const r = rows.find(r => r.no && !used.has(normNo(r.no))); no = r ? normNo(r.no) : ''; }
+    if (no) o.p.no = no;
+    o.p.area = areaOf(o.p.no); delete o.p.fresh;
+  }
+}
+
+</script>
+<script>
+(function () {
+// 嵌在 A12「選基地」裡（同網域 iframe）：每個會員各自一份草稿，做完把基地交給上層表單
+const PARAMS = new URLSearchParams(location.search), EMBED = PARAMS.get('embed') === 'aias' && window.parent !== window;
+if (EMBED) {
+  document.documentElement.dataset.embed = '1';
+  const follow = () => { try { const p = window.parent.document.documentElement, t = p.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); document.documentElement.dataset.theme = t; } catch (e) { /* 不同網域：用淺色 */ } };
+  follow(); try { new MutationObserver(follow).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) { /* 同上 */ }
+}
+const KEY = 'site-parcels-v1' + (EMBED ? ':' + String(PARAMS.get('draft') || 'anon').slice(0, 100) : '');
+const app = document.getElementById('app');
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+// ---------- 狀態 ----------
+let S = { rows: [], mode: 'dxf', geo: null, rescale: false };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.rows)) S = Object.assign(S, s); } catch (e) { /* 沒有草稿 */ }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 存不了就算了 */ } }
+let DX = null;   // DXF 讀進來還沒套用：{name, raw, scale, layers:[{name,on,n}], faces, offset, inc:Set}
+
+// ---------- 版面 ----------
+function card(no, title, lead, id) { const st = h('span', { class: 'st', id: id ? id + 'St' : null }); return h('section', { class: 'card', id }, h('h2', {}, h('span', { class: 'no', text: no }), title, st), lead ? h('p', { class: 'lead', text: lead }) : null); }
+function render() {
+  app.replaceChildren(rowsCard(), sourceCard(), checkCard(), outCard());
+  refresh();
+}
+function updateResults() {   // 只重畫核對與產出（清單欄位不重畫，游標不會跳走）
+  const rs = document.getElementById('rowSum'); if (rs) rs.textContent = fmt(S.rows.reduce((a, r) => a + (Number(r.area) > 0 ? Number(r.area) : 0), 0));
+  if (TR.img) renderTrace();   // 截圖的登記面積與比例跟著清單
+  const a = document.getElementById('chk'), b = document.getElementById('out');
+  if (a) a.replaceWith(checkCard()); if (b) b.replaceWith(outCard());
+  refresh();
+}
+// 擋下「給 auto-plan 的 JSON」的情況（主表單只能收一個簡單外框）
+function blockers(cur) {
+  const g = cur.g, B = [];
+  if (g.outers > 1) B.push(`這幾筆沒有連在一起（分成 ${g.outers} 塊）`);
+  if (g.holes > 0) B.push('基地中間包著沒選的地（內洞），外框表達不了');
+  if (g.simple === false) B.push('基地線自己交叉或在一點相碰');
+  if (g.arcs > 0) B.push(`用到的圖層有 ${g.arcs} 條圓弧或曲線（面積會不準）：請在 CAD 把弧線轉成短直線再匯出`);
+  if (/^DXF/.test(g.source) && g.arcs === undefined) B.push('這是舊版存下來的結果，請重新讀一次 DXF');
+  if (dupRows().length) B.push('地籍清單有重複的列');
+  return B;
+}
+
+// ---------- 01 地籍清單 ----------
+function rowsCard() {
+  const c = card('01', '地籍清單', '照土地登記謄本填：地段、地號、登記面積、地目（使用分區）。可以從 Excel 複製整段貼到下面的框。', 'rows');
+  const tb = h('tbody', {});
+  S.rows.forEach((r, k) => {
+    const inp = (key, cls, ph) => { const e = h('input', { type: 'text', class: cls || null, value: r[key] || '', placeholder: ph || null, 'aria-label': key }); e.addEventListener('change', () => { r[key] = key === 'no' ? normNo(e.value) : e.value.trim(); if (key === 'no') e.value = r.no; save(); updateResults(); }); return e; };
+    tb.append(h('tr', {}, h('td', { class: 'm', text: String(k + 1) }), h('td', {}, inp('sec', null, '地段')), h('td', {}, inp('no', null, '例 453')), h('td', {}, inp('area', 'num', 'm²')), h('td', {}, inp('zone', null, '例 第三種商業區')),
+      h('td', {}, h('button', { type: 'button', class: 'small ghost', 'aria-label': '刪除這一列', onclick: () => { S.rows.splice(k, 1); save(); render(); } }, '刪除'))));
+  });
+  const sum = S.rows.reduce((a, r) => a + (Number(r.area) > 0 ? Number(r.area) : 0), 0);
+  const t = h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['#', '地段', '地號', '登記面積 m²', '地目（使用分區）', ''].map(x => h('th', { text: x })))), tb,
+    h('tfoot', {}, h('tr', {}, h('td', {}), h('td', { text: '合計' }), h('td', { text: `${S.rows.length} 筆` }), h('td', { class: 'm', id: 'rowSum', text: fmt(sum) }), h('td', {}), h('td', {}))));
+  const ta = h('textarea', { placeholder: '地段\t地號\t面積\t地目\n範例段\t123\t500\t第三種商業區\n\t124\t180', 'aria-label': '貼上地籍清單' });
+  const pm = h('span', { class: 'note', 'aria-live': 'polite' });
+  c.append(h('div', { class: 'tbl' }, t),
+    h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { type: 'button', onclick: () => { const last = S.rows[S.rows.length - 1]; S.rows.push({ sec: last ? last.sec : '', no: '', area: '', zone: last ? last.zone : '' }); save(); render(); } }, '加一列'),
+      S.rows.length ? h('button', { type: 'button', class: 'ghost', onclick: () => { if (confirmClear()) { S.rows = []; save(); render(); } } }, '清空清單') : null),
+    h('details', { open: S.rows.length ? null : true }, h('summary', { text: '從 Excel 貼上' }), ta,
+      h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { type: 'button', class: 'primary', onclick: () => {
+        const r = parseRows(ta.value);
+        if (r.bad.length) { pm.textContent = `第 ${r.bad.join('、')} 行看不懂（要有地號和面積）`; return; }
+        if (!r.rows.length) { pm.textContent = '沒有讀到資料'; return; }
+        const cs = carried(S.rows);
+        for (const x of r.rows) { const k = S.rows.findIndex((y, j) => normNo(y.no) === x.no && secEq(cs[j], x.sec || '')); if (k >= 0) Object.assign(S.rows[k], x); else S.rows.push(x); }
+        save(); render();
+      } }, '帶入清單'), pm)));
+  return c;
+}
+function carried(rows) { let last = ''; return rows.map(r => { if (String(r.sec || '').trim()) last = String(r.sec).trim(); return last; }); }   // 地段空白＝沿用上一列
+function dupRows() { const cs = carried(S.rows), seen = new Map(), d = []; S.rows.forEach((r, j) => { const n = normNo(r.no); if (!n) return; const k = cs[j].replace(/段/g, '') + '|' + n; if (seen.has(k)) d.push((cs[j] ? cs[j] + ' ' : '') + n); seen.set(k, 1); }); return d; }
+let clearArmed = 0;
+function confirmClear() { const now = Date.now(); if (now - clearArmed < 4000) return true; clearArmed = now; const b = document.querySelector('#rows .ghost:not(.small)'); if (b) b.textContent = '再按一次確定清空'; return false; }
+
+// ---------- 02 地籍圖 ----------
+function sourceCard() {
+  const c = card('02', '地籍圖', '擇一：有 CAD 地籍圖就用 DXF；沒有就用地籍截圖描繪；已經有基地座標可以直接貼上。', 'src');
+  const tabs = [['dxf', 'DXF'], ['shot', '地籍截圖描繪'], ['pts', '貼上座標']];
+  c.append(h('div', { class: 'seg', role: 'group', 'aria-label': '地籍圖來源' }, tabs.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': S.mode === k ? 'true' : 'false', onclick: () => { S.mode = k; save(); render(); } }, t))));
+  c.append(S.mode === 'dxf' ? dxfPane() : S.mode === 'shot' ? shotPane() : ptsPane());
+  return c;
+}
+function useGeo(g) {
+  S.geo = g; S.rescale = false; save(); render();
+  document.getElementById('chk').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+// --- DXF ---
+const SKIP_LAYER = /建物|房屋|bld|build|dim|標註|尺寸|text|文字|道路中心|hatch|填充/i;
+function dxfPane() {
+  const box = h('div', {});
+  const file = h('input', { type: 'file', accept: '.dxf', hidden: true });
+  const msg = h('p', { class: 'note', 'aria-live': 'polite' });
+  file.addEventListener('change', async () => {
+    const f = file.files[0]; if (!f) return; file.value = '';
+    try {
+      const raw = parseDxf(await f.text());
+      if (!raw.lines.length) { msg.textContent = 'DXF 裡沒有線（LINE、聚合線）。'; return; }
+      const names = [...new Set(raw.lines.map(l => l.layer))];
+      DX = { name: f.name, raw, scale: guessScale(raw), layers: names.map(n => ({ name: n, n: raw.lines.filter(l => l.layer === n).length, on: !SKIP_LAYER.test(n) })) };
+      if (!DX.layers.some(l => l.on)) DX.layers.forEach(l => { l.on = true; });
+      dxfCompute(true); render();
+    } catch (e) { msg.textContent = '讀不了這個檔案：' + e.message; }
+  });
+  box.append(h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => file.click() }, '選擇 DXF 檔'), file,
+    h('span', { class: 'note', text: 'ASCII DXF。地籍線可以是 LINE、聚合線（封閉或開放都可），地號用文字（TEXT／MTEXT）標在各筆裡面會自動對上。DWG 請先在 CAD 另存成 DXF。' })), msg);
+  if (!DX) return box;
+  const unit = h('select', { 'aria-label': 'DXF 單位', style: 'width:auto' });
+  [['0.001', '公釐'], ['0.01', '公分'], ['1', '公尺'], ['0.0254', '英寸'], ['0.3048', '英尺']].forEach(([v, t]) => unit.append(h('option', { value: v, text: t })));
+  unit.value = String(DX.scale); unit.addEventListener('change', () => { DX.scale = Number(unit.value); dxfCompute(false); render(); });
+  const lay = h('div', { class: 'layers' }, h('span', { class: 'note', text: '用哪些圖層的線：' }), DX.layers.map(l => { const cb = h('input', { type: 'checkbox' }); cb.checked = l.on; cb.addEventListener('change', () => { l.on = cb.checked; dxfCompute(true); render(); }); return h('label', { class: 'row', style: 'gap:4px' }, cb, `${l.name}（${l.n}）`); }));
+  const declared = { 1: '英寸', 2: '英尺', 4: '公釐', 5: '公分', 6: '公尺' }[DX.raw.ins];
+  box.append(h('div', { class: 'row' }, h('b', { text: DX.name }), h('label', { class: 'row', style: 'gap:4px' }, '單位', unit), h('span', { class: 'note', text: declared ? `（檔案標示：${declared}）` : '（檔案沒標單位，用圖面大小猜的，請確認）' })), lay);
+  const sk = DX.raw.skipped || {};
+  if (sk.paper) box.append(h('p', { class: 'note', text: `紙空間（配置）的 ${sk.paper} 個物件沒有用，只用模型空間。` }));
+  if (sk.ocs) box.append(h('p', { class: 'msg warn', text: `有 ${sk.ocs} 條線畫在斜的座標系（3D 旋轉過），沒有用。請在 CAD 先轉回平面再匯出。` }));
+  if (DX.arcs) box.append(h('p', { class: 'msg warn', text: `勾選的圖層有 ${DX.arcs} 條圓弧或曲線，面積會不準，這種情況不能產出給 auto-plan 的 JSON。請在 CAD 把弧線轉成短直線（例如 PEDIT 去曲線化）再匯出。` }));
+  if (DX.nearGaps) box.append(h('p', { class: 'msg warn', text: `有 ${DX.nearGaps} 條線差一點點（不到 5 cm）沒接到別的線，被當成多畫的線頭拿掉了。如果那是分界線，請在 CAD 把它接好再匯出，不然兩筆會被算成一塊。` }));
+  const faces = DX.faces;
+  if (!faces.length) { box.append(h('p', { class: 'msg warn', text: '勾選的圖層圍不出封閉範圍。試試多勾幾個圖層，或確認地籍線有接好。' })); return box; }
+  const left = h('div', {}), fig = h('div', { class: 'fig' });
+  fig.append(facesSvg(faces, DX.inc, k => { DX.inc.has(k) ? DX.inc.delete(k) : DX.inc.add(k); render(); }));
+  const tb = h('tbody', {});
+  faces.forEach((f, k) => {
+    if (f.area < 1) return;
+    const cb = h('input', { type: 'checkbox', 'aria-label': '納入基地' }); cb.checked = DX.inc.has(k);
+    cb.addEventListener('change', () => { cb.checked ? DX.inc.add(k) : DX.inc.delete(k); render(); });
+    const no = h('input', { type: 'text', value: f.no, list: 'rowNos', style: 'width:7em', 'aria-label': '地號' }); no.addEventListener('change', () => { const L = splitLabel(no.value); f.no = L.sec ? `${L.sec} ${L.no}` : L.no; no.value = f.no; render(); });
+    const inList = f.no && rowFor(f.no) >= 0;
+    tb.append(h('tr', {}, h('td', {}, cb), h('td', { class: 'm', text: String(k + 1) }), h('td', {}, no), h('td', { class: 'm', text: fmt(f.area) }), h('td', { class: 'note', text: (f.labels.length > 1 ? `圖上有 ${f.labels.join('、')}，請填一個` : f.no ? (inList ? '清單有' : '清單沒有') : '沒標地號') + (f.holes ? `；中間包著別的地，已扣 ${fmt(f.gross - f.area)} m²` : '') })));
+  });
+  left.append(h('datalist', { id: 'rowNos' }, S.rows.map(r => h('option', { value: r.no }))),
+    h('p', { class: 'note', text: `圍出 ${faces.length} 塊。勾選（或在圖上點）要納入基地的各筆；地號沒對上可以直接改。` }),
+    h('div', { class: 'tbl', style: 'max-height:420px;overflow:auto' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['納入', '#', '地號', '面積 m²', ''].map(x => h('th', { text: x })))), tb)));
+  const sel = [...DX.inc].map(k => faces[k]);
+  left.append(h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { type: 'button', class: 'primary', disabled: sel.length ? null : true, onclick: () => {
+    const parcels = sel.map(f => ({ no: f.no, poly: f.pts, area: f.area }));
+    const U = parcels.length === 1 ? { outer: parcels[0].poly, outers: 1, holes: 0, simple: isSimple(parcels[0].poly) } : unionPolys(parcels.map(p => p.poly));
+    const selK = new Set(DX.inc), holes = [...DX.inc].some(k => (faces[k].inner || []).some(j => !selK.has(j))) ? 1 : U.holes;
+    useGeo({ source: 'DXF：' + DX.name, parcels, site: U.outer, outers: U.outers, holes, simple: U.simple, arcs: DX.arcs, offset: DX.offset, scaled: false });
+  } }, `用勾選的 ${sel.length} 筆合併成基地`)));
+  box.append(h('div', { class: 'two', style: 'margin-top:8px' }, left, fig));
+  return box;
+}
+// 圖上的標籤（「453」或「乙段 453」）對到清單哪一列：寫了地段就要地段相同；沒寫地段時，同號只有一段才算
+function rowFor(label) {
+  const L = splitLabel(label), cs = carried(S.rows);
+  const hits = S.rows.map((r, j) => j).filter(j => normNo(S.rows[j].no) === L.no && (!L.sec || secEq(cs[j], L.sec)));
+  if (!L.sec && new Set(hits.map(j => cs[j].replace(/段/g, ''))).size > 1) return -1;
+  return hits.length ? hits[0] : -1;
+}
+function dxfCompute(resetInc) {
+  const layers = DX.layers.filter(l => l.on).map(l => l.name);
+  const r = dxfToFaces(DX.raw, DX.scale, layers);
+  const prev = DX.faces;
+  const order = r.faces.map((f, k) => k).sort((a, b) => (r.faces[a].no ? 0 : 1) - (r.faces[b].no ? 0 : 1) || r.faces[b].area - r.faces[a].area), back = new Map(order.map((k, i) => [k, i]));
+  DX.faces = order.map(k => r.faces[k]); DX.faces.forEach(f => { f.inner = (f.inner || []).map(j => back.get(j)); });   // 排序後內洞的索引跟著換
+  DX.offset = r.offset; DX.arcs = r.arcs; DX.nearGaps = r.nearGaps;
+  if (resetInc || !prev) {
+    const any = S.rows.some(r => normNo(r.no));
+    DX.inc = new Set();
+    DX.faces.forEach((f, k) => { if (f.no && (any ? rowFor(f.no) >= 0 : true)) DX.inc.add(k); });
+    if (!DX.inc.size && DX.faces.length === 1) DX.inc.add(0);
+  } else DX.inc = new Set([...DX.inc].filter(k => k < DX.faces.length));
+}
+function facesSvg(faces, inc, onClick) {
+  const NS = 'http://www.w3.org/2000/svg', all = faces.flatMap(f => f.pts);
+  const x0 = Math.min(...all.map(q => q[0])), x1 = Math.max(...all.map(q => q[0])), y0 = Math.min(...all.map(q => q[1])), y1 = Math.max(...all.map(q => q[1]));
+  const W = 600, pad = 14, k = Math.min((W - 2 * pad) / (x1 - x0 || 1), (W - 2 * pad) / (y1 - y0 || 1)), H = Math.round((y1 - y0) * k + 2 * pad);
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'DXF 圍出的各塊，點一下切換是否納入');
+  const P = q => [pad + (q[0] - x0) * k, H - pad - (q[1] - y0) * k];
+  faces.map((f, i) => [f, i]).sort((a, b) => b[0].area - a[0].area).forEach(([f, i]) => {
+    const pg = document.createElementNS(NS, 'polygon'); pg.setAttribute('points', f.pts.map(q => P(q).join(',')).join(' '));
+    pg.setAttribute('fill', inc.has(i) ? 'rgba(179,38,30,.18)' : 'rgba(47,102,144,.05)'); pg.setAttribute('stroke', inc.has(i) ? '#b3261e' : '#8a94a6'); pg.setAttribute('stroke-width', inc.has(i) ? 2 : 1);
+    pg.style.cursor = 'pointer'; pg.addEventListener('click', () => onClick(i)); svg.append(pg);
+  });
+  faces.forEach((f, i) => { if (f.area < 1) return; const c = P(interiorPoint(f.pts)); const t = document.createElementNS(NS, 'text'); t.setAttribute('x', c[0]); t.setAttribute('y', c[1]); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', 12); t.setAttribute('fill', inc.has(i) ? '#b3261e' : '#5b6474'); t.setAttribute('pointer-events', 'none'); t.textContent = f.no || '#' + (i + 1); svg.append(t); });
+  return svg;
+}
+
+// --- 截圖描繪（可以多張：easymap 一次只能查一筆，每查一筆截一張；程式用地籍線把各張對齊） ---
+// 每張：{ name, img, url, W, H, wall, parcels, T＝換到第 1 張（基準）的像素（null＝還沒對上）, via＝對到哪一張, rel＝對到 via 的換算, why, fails }
+const SH = [];
+let shCur = -1, shBusy = '', MAN = null, shGen = 0;   // MAN：手動對位 { b, a, pb: [], pa: [] }；shGen：刪除截圖時加一，讓進行中的對位作廢
+const tick = () => new Promise(r => setTimeout(r, 20));
+const ID = { s: 1, tx: 0, ty: 0 };
+function useShot(i) {
+  shCur = i; const sh = SH[i];
+  Object.assign(TR, sh ? { img: sh.img, url: sh.url, W: sh.W, H: sh.H, wall: sh.wall, parcels: sh.parcels } : { img: null, url: '', W: 0, H: 0, wall: null, parcels: [] }, { sel: null, vsel: null, drag: null });
+}
+const allTr = () => SH.flatMap((sh, i) => sh.parcels.map(p => ({ p, sh, i, T: sh.T })));
+function syncTr() { allTr().forEach(({ p }) => { const j = rowFor(p.no), r = j >= 0 ? S.rows[j] : null; p.area = r && Number(r.area) > 0 ? Number(r.area) : ''; }); }
+function nextNo() { const used = new Set(allTr().map(o => normNo(o.p.no))); const r = S.rows.find(r => r.no && !used.has(normNo(r.no))); return r ? normNo(r.no) : ''; }
+function shotMpp(sh) { const ps = sh.parcels.filter(p => Number(p.area) > 0); return ps.length ? Math.sqrt(ps.reduce((a, p) => a + Number(p.area), 0) / ps.reduce((a, p) => a + pxArea(p.poly), 0)) : null; }
+const rowKey = p => { const j = rowFor(p.no); return j >= 0 ? 'r' + j : 't' + String(p.no || '').trim(); };   // 「1」和「甲段 1」對到清單同一列＝同一筆
+function mergeItems() { return allTr().filter(o => o.sh.T).map(o => ({ poly: o.p.poly, T: o.sh.T, holes: o.p.holes, area: o.p.area, key: rowKey(o.p) })); }
+function trScaleAll() { return trScaleOf(mergeItems()); }
+function dupNos() {   // 同一筆在不同截圖都描了（同一張裡同一個地號分成幾塊是允許的）
+  const by = {}, d = new Set();
+  allTr().forEach(o => { if (!String(o.p.no || '').trim()) return; const k = rowKey(o.p); (by[k] = by[k] || { shots: new Set(), nos: [] }).shots.add(o.sh); by[k].nos.push(o.p); });
+  Object.values(by).forEach(v => { if (v.shots.size > 1) v.nos.forEach(p => d.add(p)); });
+  return d;
+}
+function setT(B, A, rel) {   // B 對到 A；之前經過 B 對上的各張跟著更新
+  B.via = A; B.rel = rel; B.T = compose(A.T, rel); B.why = '';
+  SH.forEach(C => { if (C !== B && C.via === B) setT(C, B, C.rel); });
+}
+function snapSeams() {   // 各張對位差幾 px，相鄰兩筆之間會有細縫或重疊：用共用邊把後對上的那張平移貼齊（基準那張不動）
+  const depth = X => { let k = 0; for (let c = X; c && c.via && k < 50; c = c.via) k++; return k; };
+  const done = [];
+  SH.filter(x => x.T).sort((a, b) => depth(a) - depth(b)).forEach(B => {
+    if (B.via && B.parcels.length && done.length) {
+      const d = seamShift(done.flatMap(x => x.parcels.map(p => tf(p.poly, x.T))), B.parcels.map(p => tf(p.poly, B.T)), 3 + 3 * Math.max(1, B.T.s));
+      if (d) { const A = B.via, T = { s: B.T.s, tx: B.T.tx + d[0], ty: B.T.ty + d[1] }; setT(B, A, { s: B.rel.s, tx: (T.tx - A.T.tx) / A.T.s, ty: (T.ty - A.T.ty) / A.T.s }); }
+    }
+    done.push(B);
+  });
+}
+const dependsOn = (X, B) => { for (let c = X, k = 0; c && k < 50; c = c.via, k++) if (c === B) return true; return false; };   // X 是不是經過 B 才對上的
+async function alignAll() {   // 還沒對上的，逐張跟已對上的比；有新對上的就再跑一輪。失敗過的組合（同樣的比例猜測）不再重算
+  const gen = shGen; let moved = true;
+  while (moved) {
+    moved = false;
+    for (const B of SH.slice()) {
+      if (B.T || !SH.includes(B)) continue;
+      for (const A of SH.filter(x => x.T).reverse()) {
+        const ma = shotMpp(A), mb = shotMpp(B), guess = ma && mb ? mb / ma : null, key = guess ? guess.toFixed(3) : '-';
+        if (B.fails && B.fails.get(A) === key) continue;
+        shBusy = `對位中：${B.name} ↔ ${A.name}…`; renderTrace(); await tick();
+        if (gen !== shGen || !SH.includes(A) || !SH.includes(B) || B.T) { shBusy = ''; renderTrace(); return alignAll(); }   // 期間刪了截圖：重來
+        const r = trRegister(A, B, guess);
+        if (r.ok) { setT(B, A, { s: r.s, tx: r.tx, ty: r.ty }); B.fit = r.f; moved = true; break; }
+        (B.fails = B.fails || new Map()).set(A, key);
+      }
+      if (!B.T) B.why = '對不上已對好的截圖：兩張要有一段相同的地籍線（重疊一部分）。可以用「手動對位」。';
+    }
+  }
+  renumberFresh(allTr(), S.rows); syncTr();
+  shBusy = ''; renderTrace();
+}
+async function addShots(files) {
+  for (const f of files) {
+    shBusy = `讀取 ${f.name}…`; renderTrace(); await tick();
+    const url = URL.createObjectURL(f), im = new Image();
+    try { await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; }); } catch (e) { shBusy = ''; TR.msg = `${f.name} 不是圖片`; continue; }
+    const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+    const W = Math.round(im.naturalWidth * k), H = Math.round(im.naturalHeight * k);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, W, H); URL.revokeObjectURL(url);
+    const data = cx.getImageData(0, 0, W, H).data, root = !SH.some(s => s.T);
+    const sh = { name: `截圖 ${SH.length + 1}`, file: f.name, img: cv, url: cv.toDataURL('image/jpeg', 0.85), W, H, wall: trBuildWall(data, W, H), parcels: [], T: root ? ID : null, via: null, why: '' };
+    SH.push(sh); useShot(SH.length - 1);
+    const a = trAuto(data);   // 查詢那一筆（粉紅底）自動描好
+    if (a.poly && a.poly.length >= 3) { sh.parcels.push({ poly: a.poly, no: nextNo(), area: '', holes: a.holes || 0, auto: true, fresh: true }); syncTr(); }
+    sh.auto = a.poly ? '' : a.why;
+  }
+  await alignAll();
+  const last = SH[shCur];
+  TR.msg = last && last.parcels.some(p => p.auto) ? '粉紅底的查詢結果已自動描好。地號：第 1 張依清單順序，之後用面積挑最接近的，請到下面表格核對。還有沒描到的，在那一筆範圍裡點一下。' : '在每一筆地號範圍裡點一下（不要點在線或字上）。地號會依清單順序自動帶入，可以再改。';
+  renderTrace();
+}
+let shFile = null;
+function shotPane() {
+  const box = h('div', {});
+  shFile = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  shFile.addEventListener('change', () => { const fs = Array.from(shFile.files || []); shFile.value = ''; if (fs.length) addShots(fs); });
+  box.append(shFile, h('p', { class: 'note', text: '新版 easymap（easymap.moi.gov.tw/Z10Web/Normal）一次只能查一筆：每查一筆截一張，全部一起選進來。查詢的那一筆是粉紅底，會自動描好；各張之間用地籍線自動對齊，所以相鄰兩張要拍到一段相同的地籍線，縮放不同沒關係。舊版 easymap 或全國土地使用分區查詢系統也可以（先關掉說明框）。' }));
+  box.append(h('div', { id: 'traceArea' }));
+  setTimeout(renderTrace, 0);
+  return box;
+}
+function delShot(i) {   // 刪掉一張：經過它才對上的各張改回「未對上」；刪到基準就由第一張還在的當新基準，其他重新對位
+  const D = SH[i]; shGen++; MAN = null;
+  SH.splice(i, 1);
+  SH.forEach(s => { if (s.T && dependsOn(s, D)) { s.T = null; s.via = null; } });
+  if (SH.length && !SH.some(s => s.T && !s.via)) { SH.forEach(s => { s.T = null; s.via = null; }); SH[0].T = ID; }
+  SH.forEach(s => s.fails && s.fails.delete(D));
+  useShot(Math.min(i, SH.length - 1)); renderTrace(); if (SH.some(s => !s.T)) alignAll();
+}
+function shotStrip() {
+  if (SH.length < 2 && !MAN) return null;
+  const lock = !!(shBusy || MAN);   // 對位中、手動點選中不能切換或刪除
+  return h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin:6px 0' }, SH.map((sh, i) => h('span', { style: 'display:inline-flex;gap:2px' },
+    h('button', { type: 'button', class: 'small' + (i === shCur ? ' primary' : ' ghost'), title: sh.file, disabled: lock ? true : null, onclick: () => { useShot(i); renderTrace(); } },
+      `${sh.name}${sh.T ? (sh.via ? ' ✓' : '（基準）') : ' ⚠ 未對上'}（${sh.parcels.length} 筆）`),
+    h('button', { type: 'button', class: 'small ghost', 'aria-label': `刪除${sh.name}`, title: '刪除這張', disabled: lock ? true : null, onclick: () => delShot(i) }, '✕'))));
+}
+function overview() {   // 拼起來的樣子：各張的範圍（淡框）＋各筆，用來確認對齊
+  const reg = SH.filter(s => s.T); if (reg.length < 2) return null;
+  const NS = 'http://www.w3.org/2000/svg', rects = reg.map(s => tf([[0, 0], [s.W, 0], [s.W, s.H], [0, s.H]], s.T));
+  const items = allTr().filter(o => o.sh.T), polys = items.map(o => tf(o.p.poly, o.sh.T));
+  const all = (polys.length ? polys : rects).flat(), x0 = Math.min(...all.map(q => q[0])), x1 = Math.max(...all.map(q => q[0])), y0 = Math.min(...all.map(q => q[1])), y1 = Math.max(...all.map(q => q[1]));
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.08, svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `${x0 - pad} ${y0 - pad} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}`); svg.setAttribute('style', 'width:100%;max-height:360px;background:#fafafa;border:1px solid #ddd;border-radius:6px');
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '各張截圖對齊後拼起來的樣子');
+  const sw = Math.max(x1 - x0, y1 - y0) / 300;
+  rects.forEach((R, k) => { const pg = document.createElementNS(NS, 'polygon'); pg.setAttribute('points', R.map(q => q.join(',')).join(' ')); pg.setAttribute('style', `fill:none;stroke:#bbb;stroke-dasharray:${sw * 4} ${sw * 3};stroke-width:${sw}`); svg.append(pg); });
+  const dup = dupNos();
+  items.forEach((o, k) => { const P = polys[k], pg = document.createElementNS(NS, 'polygon'); pg.setAttribute('points', P.map(q => q.join(',')).join(' '));
+    pg.setAttribute('style', `fill:${dup.has(o.p) ? 'rgba(200,40,40,.25)' : 'rgba(30,110,200,.18)'};stroke:#1e6ec8;stroke-width:${sw}`); svg.append(pg);
+    const c = interiorPoint(P), t = document.createElementNS(NS, 'text'); t.setAttribute('x', c[0]); t.setAttribute('y', c[1]); t.setAttribute('text-anchor', 'middle'); t.setAttribute('style', `font-size:${sw * 11}px;fill:#123`); t.textContent = `${o.p.no || '?'}（${o.sh.name.replace('截圖 ', '#')}）`; svg.append(t); });
+  return h('div', { style: 'margin:8px 0' }, h('p', { class: 'note', text: '各張對齊後拼起來的樣子（虛線＝每張截圖的範圍）。相鄰的地應該剛好接在一起；錯開就是對錯了，請刪掉那張或用手動對位。' }), svg);
+}
+function manualBar(sh) {
+  if (MAN) {
+    const B = SH[MAN.b], A = SH[MAN.a];
+    const step = MAN.pb.length < 2 ? `在「${B.name}」點第 ${MAN.pb.length + 1} 個點（挑兩個離得遠、好認的地界轉角）` : `到「${A.name}」依同樣順序點同樣的第 ${MAN.pa.length + 1} 個點`;
+    return h('div', { class: 'row', style: 'margin:6px 0' }, h('span', { class: 'note', style: 'color:#b45309', text: '手動對位：' + step }),
+      h('button', { type: 'button', class: 'small ghost', onclick: () => { const b = MAN.b; MAN = null; useShot(b); renderTrace(); } }, '取消'));
+  }
+  if (!sh || (sh.T && !sh.via) || SH.length < 2) return null;   // 基準那張不用對
+  const refs = SH.filter(s => s !== sh && s.T && !dependsOn(s, sh));   // 可以對到的：已對上、而且不是經過這張才對上的
+  if (!refs.length) return sh.T ? null : h('p', { class: 'note', style: 'color:#b45309', text: sh.why || '這張還沒對上。' });
+  const sel = h('select', { 'aria-label': '對到哪一張', class: 'small' }, refs.map(s => h('option', { value: String(SH.indexOf(s)) }, s.name)));
+  sel.value = String(SH.indexOf(sh.via && refs.includes(sh.via) ? sh.via : refs[refs.length - 1]));
+  const go = () => { MAN = { b: shCur, a: Number(sel.value), pb: [], pa: [] }; renderTrace(); };
+  return h('div', { class: 'row', style: 'margin:6px 0;flex-wrap:wrap;gap:6px;align-items:center' },
+    h('span', { class: 'note', style: sh.T ? '' : 'color:#b45309', text: sh.T ? '拼起來錯開了？' : (sh.why || '這張還沒對上。') }),
+    h('button', { type: 'button', class: 'small', onclick: go }, sh.T ? '手動重新對位' : '手動對位'), h('span', { class: 'note', text: '對到' }), sel,
+    sh.T ? '' : h('button', { type: 'button', class: 'small ghost', onclick: () => { SH.forEach(s => { s.fails = null; }); alignAll(); } }, '重新自動對位'));
+}
+function manualClick(x, y) {   // 兩組對應點 → 比例＋平移（正北朝上，不轉）；再用地籍線微調
+  const need = MAN.pb.length < 2 ? MAN.b : MAN.a;
+  if (shCur !== need) { useShot(need); renderTrace(); return; }   // 只收目前這一步要點的那張
+  if (MAN.pb.length < 2) { MAN.pb.push([x, y]); if (MAN.pb.length === 2) useShot(MAN.a); renderTrace(); return; }
+  MAN.pa.push([x, y]);
+  if (MAN.pa.length < 2) { renderTrace(); return; }
+  const { pb, pa } = MAN, B = SH[MAN.b], A = SH[MAN.a], db = Math.hypot(pb[1][0] - pb[0][0], pb[1][1] - pb[0][1]), da = Math.hypot(pa[1][0] - pa[0][0], pa[1][1] - pa[0][1]);
+  MAN = null; useShot(SH.indexOf(B));
+  if (db < 20 || da < 20) { TR.msg = '兩個點離太近，請挑離得遠一點的兩個轉角再對一次'; renderTrace(); return; }
+  const s = da / db, r0 = { s, tx: (pa[0][0] + pa[1][0] - s * (pb[0][0] + pb[1][0])) / 2, ty: (pa[0][1] + pa[1][1] - s * (pb[0][1] + pb[1][1])) / 2 };
+  const miss = Math.max(...[0, 1].map(k => Math.hypot(s * pb[k][0] + r0.tx - pa[k][0], s * pb[k][1] + r0.ty - pa[k][1])));
+  if (miss > Math.max(8, 0.05 * da)) { TR.msg = `兩組點的方向對不起來（差 ${miss.toFixed(0)} px；截圖只能縮放和平移、不能旋轉）。請確認兩張點的是同樣兩個轉角、順序也一樣，再對一次。`; renderTrace(); return; }
+  const r = regRefine(regPrep(A), regPrep(B), r0, 6), good = regOk(r) && Math.max(...[0, 1].map(k => Math.hypot(r.s * pb[k][0] + r.tx - pa[k][0], r.s * pb[k][1] + r.ty - pa[k][1]))) <= Math.max(10, 0.05 * da), use = good ? r : r0;
+  setT(B, A, { s: use.s, tx: use.tx, ty: use.ty }); B.fit = r.f;
+  TR.msg = good ? `已手動對位，並用地籍線微調（線重疊 ${(r.f * 100).toFixed(0)}%）。請看下面拼起來的圖確認。` : `已照你點的位置對位（地籍線重疊只有 ${(r.f * 100).toFixed(0)}%，請看下面拼起來的圖確認，錯開就再對一次）。`;
+  renumberFresh(allTr(), S.rows); syncTr();
+  renderTrace(); if (SH.some(x => !x.T)) alignAll();
+}
+function renderTrace() {
+  const area = document.getElementById('traceArea'); if (!area) return;
+  area.replaceChildren();
+  area.append(h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', disabled: shBusy ? true : null, onclick: () => shFile && shFile.click() }, SH.length ? '再加截圖' : '上傳地籍截圖（可以一次選多張）'),
+    SH.length ? h('button', { type: 'button', class: 'small ghost', disabled: shBusy ? true : null, onclick: () => { SH.length = 0; MAN = null; useShot(-1); TR.msg = ''; renderTrace(); } }, '全部清掉') : ''));
+  if (shBusy) area.append(h('p', { class: 'note', 'aria-live': 'polite', style: 'color:#1e6ec8', text: shBusy }));
+  if (!TR.img) return;
+  syncTr();
+  const NS = 'http://www.w3.org/2000/svg', { W, H } = TR, sh = SH[shCur];
+  const wrap = h('div', { class: 'trace-canvas', style: `aspect-ratio:${W}/${H}` });
+  const img = h('img', { src: TR.url, alt: sh ? sh.name : '地籍截圖', draggable: 'false' });
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const toImg = ev => { const r = svg.getBoundingClientRect(); return [Math.round((ev.clientX - r.left) * W / r.width), Math.round((ev.clientY - r.top) * H / r.height)]; };
+  const s = trScaleAll(), k2 = sh && sh.T ? sh.T.s : 1;
+  TR.parcels.forEach((p, k) => {
+    const pg = document.createElementNS(NS, 'polygon'); pg.setAttribute('points', p.poly.map(q => q.join(',')).join(' ')); pg.setAttribute('class', 'tp' + (TR.sel === k ? ' sel' : ''));
+    pg.addEventListener('pointerdown', ev => { if (MAN) return; ev.stopPropagation(); TR.sel = k; renderTrace(); }); svg.append(pg);
+    const c = interiorPoint(p.poly), t = document.createElementNS(NS, 'text'); t.setAttribute('x', c[0]); t.setAttribute('y', c[1]); t.setAttribute('class', 'tl'); t.textContent = p.no || `第 ${k + 1} 筆`; svg.append(t);
+    if (TR.sel === k) p.poly.forEach((q, i) => {
+      const hd = document.createElementNS(NS, 'circle'); hd.setAttribute('cx', q[0]); hd.setAttribute('cy', q[1]); hd.setAttribute('r', Math.max(6, W / 180)); hd.setAttribute('class', 'th' + (TR.vsel === i ? ' on' : ''));
+      hd.addEventListener('pointerdown', ev => { ev.stopPropagation(); TR.vsel = i; TR.drag = { k, i }; svg.setPointerCapture(ev.pointerId); }); svg.append(hd);
+      const q2 = p.poly[(i + 1) % p.poly.length], mid = document.createElementNS(NS, 'circle');
+      mid.setAttribute('cx', (q[0] + q2[0]) / 2); mid.setAttribute('cy', (q[1] + q2[1]) / 2); mid.setAttribute('r', Math.max(4, W / 280)); mid.setAttribute('class', 'tm');
+      mid.addEventListener('pointerdown', ev => { ev.stopPropagation(); p.poly.splice(i + 1, 0, [(q[0] + q2[0]) / 2, (q[1] + q2[1]) / 2]); TR.vsel = i + 1; TR.drag = { k, i: i + 1 }; renderTrace(); }); svg.append(mid);
+    });
+  });
+  if (MAN) (MAN.pb.length < 2 ? MAN.pb : MAN.pa).forEach((q, i) => { const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', q[0]); c.setAttribute('cy', q[1]); c.setAttribute('r', Math.max(8, W / 120)); c.setAttribute('style', 'fill:#f59e0b;stroke:#fff;stroke-width:2'); svg.append(c); const t = document.createElementNS(NS, 'text'); t.setAttribute('x', q[0]); t.setAttribute('y', q[1] - Math.max(10, W / 100)); t.setAttribute('class', 'tl'); t.textContent = String(i + 1); svg.append(t); });
+  svg.addEventListener('pointermove', ev => { if (!TR.drag) return; const [x, y] = toImg(ev); const p = TR.parcels[TR.drag.k]; p.poly[TR.drag.i] = [x, y]; svg.querySelectorAll('polygon')[TR.drag.k].setAttribute('points', p.poly.map(q => q.join(',')).join(' ')); const hd = svg.querySelectorAll('circle.th')[TR.drag.i]; if (hd) { hd.setAttribute('cx', x); hd.setAttribute('cy', y); } });
+  svg.addEventListener('pointerup', () => { if (TR.drag) { TR.drag = null; renderTrace(); } });
+  svg.addEventListener('pointerdown', ev => {
+    if (shBusy) return;
+    if (MAN) { const [x, y] = toImg(ev); manualClick(x, y); return; }
+    if (!TR.wall) return;
+    if (TR.sel !== null) { TR.sel = null; TR.vsel = null; renderTrace(); return; }
+    const [x, y] = toImg(ev), r = trFill(Math.min(W - 1, Math.max(0, x)), Math.min(H - 1, Math.max(0, y)));
+    if (!r.mask) { TR.msg = r.why; renderTrace(); return; }
+    const poly = trTrace(r.mask);
+    if (poly.length < 3) { TR.msg = '描不出這一筆，請換個位置再點'; renderTrace(); return; }
+    TR.parcels.push({ poly, no: nextNo(), area: '', holes: countHoles(r.mask, W, H, TR.wall) });   // 這一筆中間包著別的地：描邊只取外框，要擋下
+    TR.msg = `第 ${TR.parcels.length} 筆描好了（${poly.length} 個轉角）。要修就點那一筆、拖紅點；點邊上的小白點可以加轉角。`;
+    renderTrace();
+  });
+  wrap.append(img, svg);
+  area.append(shotStrip() || '', manualBar(sh) || '', sh && sh.auto && !sh.parcels.length ? h('p', { class: 'note', text: `${sh.name}：${sh.auto}，請在那一筆範圍裡點一下。` }) : '',
+    h('p', { class: 'note', 'aria-live': 'polite', text: TR.msg }), wrap);
+  if (TR.sel !== null) area.append(h('div', { class: 'row', style: 'margin-top:6px' },
+    h('button', { type: 'button', class: 'small', disabled: TR.vsel === null || TR.vsel === undefined ? true : null, onclick: () => { const p = TR.parcels[TR.sel]; if (p.poly.length > 3 && TR.vsel != null) { p.poly.splice(TR.vsel, 1); TR.vsel = null; renderTrace(); } } }, '刪除選取的轉角'),
+    h('button', { type: 'button', class: 'small', onclick: () => { TR.parcels.splice(TR.sel, 1); TR.sel = null; TR.vsel = null; renderTrace(); } }, '刪除這一筆'),
+    h('button', { type: 'button', class: 'small ghost', onclick: () => { TR.sel = null; TR.vsel = null; renderTrace(); } }, '完成修改')));
+  const ov = overview(); if (ov) area.append(ov);
+  const items = allTr(); if (!items.length) return;
+  const multi = SH.length > 1, dup = dupNos(), unreg = SH.filter(x => !x.T && x.parcels.length);
+  const tb = h('tbody', {});
+  items.forEach(({ p, sh: s2, i }, k) => {
+    const ga = s && s2.T ? pxArea(p.poly) * Math.pow(s * s2.T.s, 2) : null, diff = ga && p.area ? ga / p.area - 1 : null, isDup = dup.has(p);
+    const no = h('input', { type: 'text', value: p.no, list: 'rowNos2', style: 'width:7em', 'aria-label': '地號' }); no.addEventListener('change', () => { const L = splitLabel(no.value); p.no = L.sec ? `${L.sec} ${L.no}` : L.no; renderTrace(); });
+    tb.append(h('tr', { class: overTol(diff) || isDup ? 'bad' : null }, h('td', { class: 'm', text: String(k + 1) }), multi ? h('td', { text: s2.name + (s2.T ? '' : ' ⚠') }) : '', h('td', {}, no),
+      h('td', { class: 'm', text: p.area ? fmt(p.area) : '清單沒有' }), h('td', { class: 'm', text: ga ? fmt(ga) : '—' }),
+      h('td', { class: 'm ' + (isDup ? 's-bad' : diff === null ? '' : overTol(diff) ? 's-bad' : 's-ok'), text: isDup ? '重複' : pct(diff) }),
+      h('td', {}, h('button', { type: 'button', class: 'small ghost', onclick: () => { useShot(i); TR.sel = s2.parcels.indexOf(p); renderTrace(); } }, '修改'))));
+  });
+  const why = unreg.length ? `${unreg.map(x => x.name).join('、')} 還沒對上，先對位才能合併。` : dup.size ? `地號 ${[...new Set([...dup].map(p => p.no))].join('、')} 在不同截圖都描了，請刪掉多的那一筆。` : '';
+  area.append(h('datalist', { id: 'rowNos2' }, S.rows.map(r => h('option', { value: r.no }))),
+    h('div', { class: 'tbl' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['#'].concat(multi ? ['截圖'] : [], ['地號', '登記面積 m²', '描繪面積 m²', '差', '']).map(x => h('th', { text: x })))), tb)),
+    h('p', { class: 'note', text: s ? `比例：每像素 ${s.toFixed(4)} m（${multi ? '以截圖 1 為準，' : ''}用登記面積合計換算，所以描繪合計會等於登記合計）。單筆差超過 ±3% 標紅：可能描錯、被遮住、對位不準，或那一筆本來就和圖不同。` : '描到的地號要在清單裡有登記面積，才能換算比例。' }),
+    why ? h('p', { class: 'note', style: 'color:#b91c1c', text: why }) : '',
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', disabled: s && !why ? null : true, onclick: () => {
+      syncTr(); const s = trScaleAll(); if (!s || SH.some(x => !x.T && x.parcels.length) || dupNos().size) return;
+      snapSeams();   // 先把各張的共用邊貼齊（按下當下用清單最新的登記面積換算比例）
+      const its = allTr(), from = [...new Set(its.map(o => o.sh))], M = trMergeShots(mergeItems(), from.length === 1 ? [from[0].W, from[0].H] : null), P = M.P, UI = M;   // 都來自同一張：在那張自己的像素上合併
+      const U = M.poly, all = P.flat().concat(U), mx = Math.min(...all.map(q => q[0])), my = Math.max(...all.map(q => q[1]));
+      const T = Q => { const R = Q.map(q => [Math.round((q[0] - mx) * s * 1e3) / 1e3, Math.round((my - q[1]) * s * 1e3) / 1e3]); return shoelace(R) < 0 ? R.reverse() : R; };
+      useGeo({ source: SH.length > 1 ? `地籍截圖描繪（${SH.length} 張）` : '地籍截圖描繪', parcels: its.map((o, k) => ({ no: o.p.no, poly: T(P[k]) })), site: T(U), outers: UI.parts, holes: UI.holes, simple: isSimple(T(U)), offset: null, scaled: true, mpp: s });
+    } }, items.length > 1 ? `用描好的 ${items.length} 筆合併成基地` : '用這一筆當基地'),
+    items.length > 1 ? h('button', { type: 'button', disabled: s && !why ? null : true, title: '各筆的邊平行外推或內縮一點（通常是線寬、描在線內或線外造成的差），讓每筆描繪面積接近登記面積；差超過 8% 的不動（多半是描錯，請手動修）', onclick: () => {
+      syncTr(); snapSeams(); const its = allTr().filter(o => o.sh.T).map(o => ({ p: o.p, poly: o.p.poly, T: o.sh.T, area: o.p.area, key: rowKey(o.p) }));
+      its.forEach(o => { if (!o.p.poly0) o.p.poly0 = o.p.poly.map(q => q.slice()); });   // 留原本的，可以還原
+      const r = fitAreas(its); its.forEach(o => { o.p.poly = o.poly; });
+      const nm = k => { const o = its.find(x => x.key === k); return o ? o.p.no : ''; };
+      TR.msg = (r.moved.size ? '已依登記面積微調：' + [...r.moved].map(([k, d]) => `${nm(k)} ${d >= 0 ? '外推' : '內縮'} ${Math.abs(d).toFixed(2)} m`).join('、') + '。' : '') + (r.skipped.size ? `${[...r.skipped].map(nm).join('、')} 差超過 8%，沒有動（請檢查是不是描錯）。` : '');
+      renderTrace();
+    } }, '各筆依登記面積微調') : '',
+    allTr().some(o => o.p.poly0) ? h('button', { type: 'button', class: 'ghost', onclick: () => { allTr().forEach(o => { if (o.p.poly0) { o.p.poly = o.p.poly0; delete o.p.poly0; } }); TR.msg = '已還原成微調前的描繪。'; renderTrace(); } }, '還原微調') : ''));
+}
+
+// --- 貼上座標 ---
+function ptsPane() {
+  const ta = h('textarea', { placeholder: '每行一點：x, y（公尺），依序繞基地一圈', 'aria-label': '基地座標' });
+  if (S.geo && S.geo.source === '貼上座標') ta.value = S.geo.site.map(q => `${q[0]}, ${q[1]}`).join('\n');
+  const m = h('span', { class: 'note', 'aria-live': 'polite' });
+  return h('div', {}, h('p', { class: 'note', text: '只有基地外框、沒有各筆分界時用。清單只有一筆時，那一筆就是整塊基地。' }), ta,
+    h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { type: 'button', class: 'primary', onclick: () => {
+      const pts = [], bad = [];
+      ta.value.split(/\r?\n/).forEach((line, i) => { if (!line.trim()) return; const v = line.split(/[\s,，;；\t]+/).filter(Boolean).map(Number); if (v.length < 2 || !Number.isFinite(v[0]) || !Number.isFinite(v[1])) bad.push(i + 1); else pts.push([v[0], v[1]]); });
+      if (bad.length) { m.textContent = `第 ${bad.join('、')} 行不是「x, y」`; return; }
+      if (pts.length < 3) { m.textContent = '至少要 3 個點'; return; }
+      if (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop();   // 收尾重複第一點
+      if (!isSimple(pts)) { m.textContent = '這些點連起來會自己交叉（或有重複點），請檢查點的順序'; return; }
+      const site = shoelace(pts) < 0 ? pts.reverse() : pts;
+      const one = S.rows.filter(r => r.no).length === 1 ? S.rows.find(r => r.no).no : '';
+      useGeo({ source: '貼上座標', parcels: one ? [{ no: one, poly: site }] : [], site, outers: 1, holes: 0, simple: true, offset: null, scaled: false });
+    } }, '使用這些座標'), m));
+}
+
+// ---------- 03 核對 ----------
+function current() {
+  const g = S.geo; if (!g) return null;
+  if (g.simple === undefined && g.site && g.site.length >= 3) g.simple = isSimple(g.site);   // 舊草稿：能從座標判斷的先補上
+  let parcels = g.parcels, site = g.site, k = 1;
+  const rec0 = reconcile(S.rows, parcels);
+  if (S.rescale) {
+    const base = polyArea(site);   // 讓基地範圍面積＝登記合計，各筆跟著等比
+    if (rec0.regSum > 0 && base > 0) { k = Math.sqrt(rec0.regSum / base); const sc = scalePolys([site].concat(parcels.map(p => p.poly)), k); site = sc[0]; parcels = parcels.map((p, i) => ({ no: p.no, poly: sc[i + 1], area: Number.isFinite(p.area) ? p.area * k * k : undefined })); }
+  }
+  const rec = reconcile(S.rows, parcels);
+  return { g, parcels, site, rec, k, siteA: polyArea(site) };
+}
+function checkCard() {
+  const c = card('03', '核對', '每筆的圖面面積對登記面積；再看合併後的基地面積對登記合計。', 'chk');
+  const cur = current();
+  if (!cur) { c.append(h('p', { class: 'note', text: '先在「地籍圖」選好來源、按合併。' })); return c; }
+  const { g, rec, siteA, k } = cur;
+  const siteDiff = rec.regSum ? siteA / rec.regSum - 1 : null;
+  c.append(h('div', { class: 'facts' },
+    h('div', { class: 'fact' }, h('b', { text: '來源' }), h('span', { style: 'font-size:.9rem', text: g.source })),
+    h('div', { class: 'fact' }, h('b', { text: '登記面積合計' }), h('span', { text: fmt(rec.regSum) + ' m²' })),
+    h('div', { class: 'fact' }, h('b', { text: '基地範圍面積' }), h('span', { text: fmt(siteA) + ' m²' })),
+    h('div', { class: 'fact' }, h('b', { text: '基地 對 登記合計' }), h('span', { class: siteDiff === null ? '' : overTol(siteDiff) ? 's-bad' : 's-ok', text: pct(siteDiff) }))));
+  const ST = { ok: '符合', bad: '差超過 3%', missing: '圖上找不到', noarea: '缺登記面積' };
+  const tb = h('tbody', {});
+  rec.rows.forEach(r => tb.append(h('tr', { class: r.status === 'bad' || r.status === 'missing' ? 'bad' : null }, h('td', { text: r.sec }), h('td', { text: r.no }), h('td', { class: 'm', text: r.reg ? fmt(r.reg) : '—' }), h('td', { class: 'm', text: r.drawn === null ? '—' : fmt(r.drawn) }), h('td', { class: 'm', text: pct(r.diff) }), h('td', { text: r.zone }), h('td', { class: 's-' + r.status, text: ST[r.status] }))));
+  rec.extra.forEach(e => tb.append(h('tr', {}, h('td', {}), h('td', { text: e.no || '（未標地號）' }), h('td', { class: 'm', text: '—' }), h('td', { class: 'm', text: fmt(e.drawn) }), h('td', { class: 'm', text: '—' }), h('td', {}), h('td', { class: 's-extra', text: '清單沒有這一筆' }))));
+  c.append(h('div', { class: 'tbl' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['地段', '地號', '登記 m²', '圖面 m²', '差', '地目', '狀態'].map(x => h('th', { text: x })))), tb,
+    h('tfoot', {}, h('tr', {}, h('td', { text: '合計' }), h('td', {}), h('td', { class: 'm', text: fmt(rec.regSum) }), h('td', { class: 'm', text: fmt(rec.drawnSum) }), h('td', { class: 'm', text: pct(rec.diff) }), h('td', {}), h('td', {}))))));
+  // 判定
+  const probs = [];
+  if (!S.rows.some(r => r.no)) probs.push(['bad', '地籍清單是空的。']);
+  dupRows().forEach(d => probs.push(['bad', `地籍清單裡 ${d} 重複了兩列，合計會多算。請刪掉一列。`]));
+  rec.rows.filter(r => r.status === 'missing').forEach(r => probs.push(['bad', r.needSec ? `清單裡不同地段都有地號 ${r.no}：請在圖上那一塊的地號欄寫「${r.sec} ${r.no}」。` : `地號 ${r.no} 在圖上找不到（DXF 地號沒標到、截圖沒點到，或地號打錯）。`]));
+  rec.rows.filter(r => r.status === 'bad').forEach(r => probs.push(['bad', `地號 ${r.no} 圖面和登記差 ${pct(r.diff)}。`]));
+  rec.rows.filter(r => r.status === 'noarea').forEach(r => probs.push(['warn', `地號 ${r.no} 沒有登記面積。`]));
+  rec.extra.forEach(e => probs.push(['warn', `圖上的 ${e.no || '未標地號的一塊'}（${fmt(e.drawn)} m²）不在清單裡。`]));
+  if (g.outers > 1) probs.push(['bad', `這幾筆沒有連在一起（分成 ${g.outers} 塊），基地範圍只取了最大的那塊。檢查中間是不是漏了一筆，或其中一筆不屬於這宗基地。`]);
+  if (g.holes > 0) probs.push(['bad', '合併後中間有洞（中間包著一筆沒選的地）。要一起算就把中間那筆也選進來。']);
+  if (g.simple === false) probs.push(['bad', '合併後的基地線自己交叉或在一點相碰（例如兩筆只碰到一個角），主程式收不了。']);
+  if (g.arcs > 0) probs.push(['bad', `用到的圖層有 ${g.arcs} 條含圓弧的聚合線，面積不準。`]);
+  if (overTol(siteDiff)) probs.push(['bad', `基地範圍和登記合計差 ${pct(siteDiff)}。`]);
+  c.append(probs.length ? h('div', {}, probs.map(([t, s]) => h('p', { class: 'msg ' + t, text: s }))) : h('p', { class: 'msg ok', text: '全部對上：每筆差在 3% 以內，基地範圍面積對得上登記合計。' + (EMBED ? '可以用這個基地了。' : '可以下載成果。') }));
+  const cb = h('input', { type: 'checkbox' }); cb.checked = S.rescale;
+  cb.addEventListener('change', () => { S.rescale = cb.checked; save(); render(); });
+  c.append(h('label', { class: 'row', style: 'margin-top:10px;gap:6px' }, cb, '依登記面積合計等比縮放，讓基地範圍面積＝登記合計' + (S.rescale ? `（目前縮放 ${k.toFixed(5)} 倍）` : '')),
+    h('p', { class: 'note', text: g.scaled
+      ? `截圖的比例（每像素 ${g.mpp ? g.mpp.toFixed(4) : '—'} m）是用各筆登記面積換算的。合併後若比登記合計大，通常是各筆之間夾著沒描到的窄地或巷道，或漏描一筆：先檢查截圖，確定沒漏才勾縮放。`
+      : 'DXF 和座標本身就是實際尺寸，通常不縮放；只有確定圖是示意、比例不準時才勾。' }));
+  return c;
+}
+
+// ---------- 04 產出 ----------
+function download(name, data, type) { const a = h('a', { href: URL.createObjectURL(new Blob([data], { type })), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+function baseName() { const r = S.rows.find(r => r.no); return (r ? `${r.sec || ''}${r.no}等${S.rows.filter(x => x.no).length}筆` : '基地').replace(/[\\/:*?"<>|\s]/g, ''); }
+function outCard() {
+  const c = card('04', EMBED ? '完成' : '產出', '檢核圖先畫基地線（紅），各筆地籍線用虛線，標地號和面積。', 'out');
+  const cur = current();
+  if (!cur) { c.append(h('p', { class: 'note', text: EMBED ? '核對完成後，在這裡按「用這個基地」。' : '核對完成後在這裡下載。' })); return c; }
+  const title = `${baseName()}・${cur.g.source}`;
+  const svgStr = checkSvgString(cur, title);
+  const fig = h('div', { class: 'fig' }); fig.innerHTML = svgStr;
+  const B = blockers(cur);
+  const now = () => { const x = current(); return { x, nm: baseName() }; };   // 下載當下重算，不用畫面上舊的
+  const files = h('div', { class: 'row', style: 'margin-top:10px' },
+    h('button', { type: 'button', class: 'primary', onclick: () => { const { x, nm } = now(); download(nm + '_地籍清單.csv', toCSV(x.rec, x.siteA), 'text/csv'); } }, '地籍清單 CSV'),
+    h('button', { type: 'button', onclick: () => {
+      const { x, nm } = now(), svgNow = checkSvgString(x, `${nm}・${x.g.source}`);
+      const im = new Image(), u = URL.createObjectURL(new Blob([svgNow], { type: 'image/svg+xml' }));
+      im.onload = () => { const cv = document.createElement('canvas'); cv.width = im.width * 2; cv.height = im.height * 2; const g2 = cv.getContext('2d'); g2.scale(2, 2); g2.drawImage(im, 0, 0); URL.revokeObjectURL(u); cv.toBlob(b => download(nm + '_檢核圖.png', b, 'image/png')); };
+      im.src = u;
+    } }, '檢核圖 PNG'),
+    h('button', { type: 'button', onclick: () => { const { x, nm } = now(); download(nm + '_基地.dxf', toDXF(x.site, x.parcels, x.g.offset), 'application/dxf'); } }, '基地與地籍線 DXF'),
+    h('button', { type: 'button', id: 'jsonBtn', disabled: B.length ? true : null, onclick: () => { const { x, nm } = now(); if (blockers(x).length) return; download(nm + '_基地.json', JSON.stringify(siteJson(x, new Date().toISOString()), null, 1), 'application/json'); } }, EMBED ? '基地 JSON' : '給 auto-plan 的 JSON'));
+  c.append(fig, EMBED ? h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { type: 'button', class: 'primary', id: 'useBtn', disabled: B.length ? true : null, onclick: () => { const x = current(); if (blockers(x).length) return; window.parent.postMessage({ type: 'a12:base', json: siteJson(x, new Date().toISOString()) }, location.origin); } }, '用這個基地，下一步')) : files,
+    B.length ? h('p', { class: 'msg bad', text: (EMBED ? '還不能用這個基地：' : '不能產出給 auto-plan 的 JSON：') + B.join('；') + '。' }) : '');   // 原生 append(null) 會印出「null」字樣
+  const about = h('p', { class: 'note', text: cur.g.offset ? `DXF 輸出用原圖座標（已加回平移量 ${fmt(cur.g.offset[0], 3)}, ${fmt(cur.g.offset[1], 3)}）。圖層：SITE 基地線、PARCEL 地籍線、LABEL 地號。` : 'DXF 圖層：SITE 基地線、PARCEL 地籍線、LABEL 地號；座標單位公尺。' });
+  c.append(EMBED ? h('details', {}, h('summary', { text: '另外下載（地籍清單、檢核圖、DXF）' }), files, about) : about);
+  return c;
+}
+
+// ---------- 章節狀態 ----------
+function refresh() {
+  const set = (id, ok, t) => { const e = document.getElementById(id + 'St'); if (e) { e.className = 'st ' + (ok === null ? 'note' : ok ? 's-ok' : 's-bad'); e.textContent = t; } };
+  const n = S.rows.filter(r => r.no).length;
+  set('rows', n ? true : null, n ? `${n} 筆` : '未填');
+  set('src', S.geo ? true : null, S.geo ? '已選' : '未選');
+  const cur = current();
+  if (cur) { const bad = cur.rec.rows.some(r => r.status !== 'ok') || (cur.rec.regSum && overTol(cur.siteA / cur.rec.regSum - 1)) || blockers(cur).length > 0; set('chk', !bad, bad ? '有問題' : '全部對上'); }
+  else set('chk', null, '');
+}
+window.__SP = { S, render, current, blockers, addShots, SH, get DX() { return DX; } };   // 給自動測試用
+render();
+})();
+</script>
+</body>
+</html>

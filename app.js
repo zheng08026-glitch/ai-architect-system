@@ -354,11 +354,16 @@ sidebarGroups.push({id:"A11",systemId:"A11_1"});
 // A12-1 自動排平面-高層建築 (測試中, 2026-12-13): embedded tool (a12/embedded.js) with its own CPU queue; no credits.
 // The dispatch lets only full-access members in until the owner opens it to everyone.
 systems.push({id:"A12_1",status:"Live System",statusLabel:"測試中",tier:"全功能開通",result:"plan",inputs:[],count:false,prompt:false,
-  displayId:"A12",title:"AUTO PLAN",subtitle:"自動排平面-高層建築",activeTitle:"A12-1｜自動排平面-高層建築（測試中）",
+  displayId:"A12-1",title:"AUTO PLAN",subtitle:"自動排平面-高層建築",activeTitle:"A12-1｜自動排平面-高層建築（測試中）",tabLabel:"A12-1 自動排平面",
   desc:"填寫基地、退縮與法規數字，自動排出辦公大樓（停車優先）的地下室、核心與各層平面，附剖面、臨路立面與檢核表，可下載 DXF。結果僅供初步評估。"});
 gridSystems.push({...systems.find((system) => system.id === "A12_1"), targetId:"A12_1", gridDisplayId:"A12", title:"AUTO PLAN", subtitle:"自動排平面-高層建築"});
-sidebarGroups.push({id:"A12",systemId:"A12_1"});
-const EMBEDDED_TOOL_IDS = ["A2-3", "A10_SITE", "A11_1", "A12_1"];
+// A12-v2 (測試中, 2026-12-22): same engine, queue and job list as A12-1, but the site is chosen and confirmed first.
+// It runs beside A12-1 until the owner decides whether to retire A12-1; each version keeps its own folder and draft.
+systems.push({id:"A12_V2",status:"Live System",statusLabel:"測試中",tier:"全功能開通",result:"plan",inputs:[],count:false,prompt:false,
+  displayId:"A12-v2",title:"AUTO PLAN v2",subtitle:"先選基地，再排平面",activeTitle:"A12-v2｜自動排平面-高層建築（測試中）",tabLabel:"A12-v2 先選基地",
+  desc:"先用地籍圖、截圖或座標選好並確認基地，再填分區、退縮與設計條件，自動排出辦公大樓的地下室、核心與各層平面。計算方式與 A12-1 相同，結果僅供初步評估。"});
+sidebarGroups.push({id:"A12",title:"AUTO PLAN",summary:"自動排平面-高層建築",childIds:["A12_1","A12_V2"]});
+const EMBEDDED_TOOL_IDS = ["A2-3", "A10_SITE", "A11_1", "A12_1", "A12_V2"];
 // A11 is free, but its jobs still appear in 會員中心 → 近期任務 so members can download again later.
 const A11_RECORD_FILES = [
   {kind: "dxf", label: "下載 DXF", suffix: ".dxf"},
@@ -410,30 +415,36 @@ let expandedSidebarGroup = a23LocalTest ? "A2" : null;
 let a23EditorPromise = null;
 let siteEditorPromise = null;
 let a11EditorPromise = null;
-let a12EditorPromise = null;
+const A12_EDITORS = [
+  {id: "A12_1", hostId: "a12Host", name: "A12-1", load: () => import('./a12/embedded.js?v=20261213-a12'), mounted: null},
+  {id: "A12_V2", hostId: "a12v2Host", name: "A12-v2", load: () => import('./a12-v2/embedded.js?v=20261222-v2'), mounted: null},
+];
 
 function renderA12Editor(system) {
+  document.querySelector('.tool-panel').classList.toggle('a12-active', A12_EDITORS.some(editor => editor.id === system.id));
+  A12_EDITORS.forEach(editor => renderA12Version(editor, system));
+}
+
+function renderA12Version(version, system) {
   const panel = document.querySelector('.tool-panel');
-  const active = system.id === 'A12_1';
-  panel.classList.toggle('a12-active', active);
-  let host = document.getElementById('a12Host');
-  if (!active) { if (host) host.hidden = true; return; }
-  if (host) { host.hidden = false; a12EditorPromise?.then(editor => editor?.refreshAccess()); return; }
-  host = document.createElement('div'); host.id = 'a12Host'; panel.append(host);
-  host.textContent = '正在載入 A12-1 自動排平面-高層建築…';
-  a12EditorPromise = import('./a12/embedded.js?v=20261213-a12').then(async editor => {
+  let host = document.getElementById(version.hostId);
+  if (system.id !== version.id) { if (host) host.hidden = true; return; }
+  if (host) { host.hidden = false; version.mounted?.then(editor => editor?.refreshAccess()); return; }
+  host = document.createElement('div'); host.id = version.hostId; panel.append(host);
+  host.textContent = `正在載入 ${version.name} 自動排平面-高層建築…`;
+  version.mounted = version.load().then(async editor => {
     host.textContent = '';
     return editor.mount(host, {
       apiBase: getApiBase, token: getAuthToken, email: getAuthEmail,
       refreshMember: loadMemberCenter,
-      login: () => { authMessage.textContent = '請登入會員後使用 A12-1 自動排平面-高層建築。'; authDialog.showModal(); },
+      login: () => { authMessage.textContent = `請登入會員後使用 ${version.name} 自動排平面-高層建築。`; authDialog.showModal(); },
     });
   }).catch(() => {
     host.remove();
-    const error = document.createElement('div'); error.id = 'a12Host';
-    error.innerHTML = '<p>A12-1 工作區載入失敗，請重試。</p><button type="button" class="text-button">重新載入工作區</button>';
-    error.hidden = activeId !== 'A12_1'; panel.append(error);
-    error.querySelector('button').onclick = () => { error.remove(); a12EditorPromise = null; renderA12Editor(getActiveSystem()); };
+    const error = document.createElement('div'); error.id = version.hostId;
+    error.innerHTML = `<p>${version.name} 工作區載入失敗，請重試。</p><button type="button" class="text-button">重新載入工作區</button>`;
+    error.hidden = activeId !== version.id; panel.append(error);
+    error.querySelector('button').onclick = () => { error.remove(); version.mounted = null; renderA12Editor(getActiveSystem()); };
     return null;
   });
 }
@@ -820,7 +831,7 @@ function renderMemberSummary(profileData = {}, usageData = {}) {
 // A11 / A12 are free: they never touch the credit buckets, but members still see how often they used them.
 const FREE_USAGE_SYSTEMS = {
   A11_PDF2DXF: {name: "A11-1 PDF 轉 DXF（免費）", short: "A11 PDF 轉 DXF"},
-  A12_AUTOPLAN: {name: "A12-1 自動排平面（測試中・免費）", short: "A12 自動排平面"},
+  A12_AUTOPLAN: {name: "A12 自動排平面（測試中・免費）", short: "A12 自動排平面"},
 };
 
 function freeUsageRecords(records) {
@@ -929,7 +940,7 @@ function renderJobList(records = []) {
           .map(item => `<button type="button" class="text-button" data-a12-download="${index}" data-a12-kind="${item.kind}">${item.label}</button>`).join("")
         : "";
       const recordTitle = isA11 ? "A11-1 PDF 轉 DXF（免費）"
-        : isA12 ? `A12-1 自動排平面（測試中）${job.status === "completed" ? (job.a12_verdict === "PASS" ? "・無不合格" : "・有不合格") : ""}`
+        : isA12 ? `A12 自動排平面（測試中）${job.status === "completed" ? (job.a12_verdict === "PASS" ? "・無不合格" : "・有不合格") : ""}`
         : a2Plus?.presets[job.system_id]?.label || job.system_id || "AI";
       return `
         <div class="record-item" data-job-index="${index}" ${index >= 10 ? "hidden" : ""}>

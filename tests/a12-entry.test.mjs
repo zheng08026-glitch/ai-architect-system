@@ -14,7 +14,7 @@ test('A12 card is usable while labelled 測試中 (a non-Live status locks the c
   assert.match(entry, /status:"Live System"/);
   assert.match(entry, /statusLabel:"測試中"/);
   assert.match(app, /const EMBEDDED_TOOL_IDS = \[[^\]]*"A12_1"[^\]]*\]/);
-  assert.match(app, /sidebarGroups\.push\(\{id:"A12",systemId:"A12_1"\}\)/);
+  assert.match(app, /sidebarGroups\.push\(\{id:"A12",[^}]*childIds:\["A12_1","A12_V2"\]\}\)/);
   assert.match(app, /\$\{system\.statusLabel \|\| system\.status\}/);
   assert.match(app, /A12: \{ dark: "\.\/assets\/system-icons\/a12-auto-plan-dark\.webp", light: "\.\/assets\/system-icons\/a12-auto-plan-light\.webp"/);
 });
