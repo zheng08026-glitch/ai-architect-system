@@ -788,8 +788,18 @@ window.__autoplanForm = { buildSpec, stateFromSpec, siteJsonToForm, get state() 
 if (EMBED) {   // 上層頁面從「我的 A12 任務」帶回之前送出的資料
   window.addEventListener('message', ev => {
     if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:load') return;
-    try { state = stateFromSpec(ev.data.spec); touch(); render(); document.getElementById('sendMsg').textContent = '已帶入之前送出的資料。'; document.getElementById('s-basic').scrollIntoView(); }
-    catch (e) { document.getElementById('sendMsg').textContent = '帶入失敗：資料格式不符。'; }
+    const from = ev.data.from === 'map' ? 'map' : '';   // map：A12-v2 地圖選基地，帶入後格式都對就直接送出
+    try {
+      state = stateFromSpec(ev.data.spec); touch(); render();
+      const n = buildSpec(state).errs.length, go = from === 'map' && ev.data.submit === true && !n && !!lastSpec && !embedBusy;
+      document.getElementById('sendMsg').textContent = !from ? '已帶入之前送出的資料。' : n ? `已帶入地圖選的基地，還有 ${n} 個地方要補（見上方清單），補完按「開始排平面」。` : '已帶入地圖選的基地。';
+      document.getElementById(from && n ? 's-submit' : 's-basic').scrollIntoView();
+      if (from) window.parent.postMessage({ type: 'a12:loaded', from, errors: n, starting: go }, location.origin);
+      if (go) send();
+    } catch (e) {
+      document.getElementById('sendMsg').textContent = '帶入失敗：資料格式不符。';
+      if (from) window.parent.postMessage({ type: 'a12:loaded', from, failed: true }, location.origin);
+    }
   });
   window.parent.postMessage({ type: 'a12:ready' }, location.origin);
 }

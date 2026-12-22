@@ -17,6 +17,9 @@
 .a12-step { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--cyan); color: #061b18; font-size: 12px; font-weight: 700; }
 .a12-form { display: block; width: 100%; height: min(78vh, 900px); min-height: 560px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
 .a12-hint { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.a12-map { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 12px; }
+.a12-map[hidden] { display: none; }
+.a12-map .a12-hint { flex: 1 1 260px; margin: 0; }
 .a12-primary { width: 100%; min-height: 46px; padding: 10px 16px; border: 1px solid var(--cyan); border-radius: 8px; background: var(--cyan); color: #061b18; font: inherit; font-weight: 700; cursor: pointer; }
 .a12-primary:disabled { opacity: .6; cursor: wait; }
 .a12-msg { min-height: 1.4em; margin: 10px 0 0; color: var(--amber, #ffd27a); font-size: 14px; }

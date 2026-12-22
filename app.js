@@ -421,7 +421,7 @@ function renderA12Editor(system) {
   if (host) { host.hidden = false; a12EditorPromise?.then(editor => editor?.refreshAccess()); return; }
   host = document.createElement('div'); host.id = 'a12Host'; panel.append(host);
   host.textContent = '正在載入 A12-1 自動排平面-高層建築…';
-  a12EditorPromise = import('./a12/embedded.js?v=20261213-a12').then(async editor => {
+  a12EditorPromise = import('./a12/embedded.js?v=20261221-map').then(async editor => {
     host.textContent = '';
     return editor.mount(host, {
       apiBase: getApiBase, token: getAuthToken, email: getAuthEmail,

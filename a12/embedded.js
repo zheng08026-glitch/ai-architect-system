@@ -26,6 +26,10 @@ const TEMPLATE = `
   <p class="a12-banner"><span class="a12-badge">測試中</span>結果僅供初步評估：用來快速研究量體、停車與核心配置，不能取代建築師的法規檢討與送審圖說。</p>
   <section class="a12-panel a12-input">
     <h3><span class="a12-step">01</span>填寫基地資料，按「開始排平面」</h3>
+    <div class="a12-map" data-map-row hidden>
+      <button type="button" class="a12-secondary" data-map>從地圖選基地</button>
+      <p class="a12-hint">在地圖上點地號，確認臨路、分區和退縮後按「送到 A12」：資料會帶進下面的表單，格式都對就直接開始排平面。</p>
+    </div>
     <iframe class="a12-form" title="A12 基地資料表單" data-form></iframe>
     <p class="a12-msg" role="status" data-msg></p>
   </section>
@@ -87,7 +91,7 @@ export async function mount(host, platform) {
   const shadow = host.attachShadow({ mode: 'open' });
   await new Promise((resolve, reject) => {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261213-a12');
+    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261221-map');
     link.onload = resolve; link.onerror = () => reject(Error('A12 樣式載入失敗，請重試。'));
     shadow.append(link);
   });
@@ -99,9 +103,10 @@ export async function mount(host, platform) {
     stage: q('[data-stage]'), bar: q('[data-bar]'), elapsed: q('[data-elapsed]'), done: q('[data-done]'), verdict: q('[data-verdict]'),
     counts: q('[data-counts]'), summary: q('[data-summary]'), tabs: q('[data-tabs]'), preview: q('[data-preview]'),
     previewNote: q('[data-preview-note]'), actions: q('[data-actions]'), checks: q('[data-checks]'), failed: q('[data-failed]'),
-    history: q('[data-history]'), refresh: q('[data-refresh]'),
+    history: q('[data-history]'), refresh: q('[data-refresh]'), map: q('[data-map]'), mapRow: q('[data-map-row]'),
   };
 
+  let mapUrl = '', mapWin = null, mapSession = -1, formReady = false, pendingLoad = null, mapAnswer = null;
   let allowed = false, owner, session = 0, check = 0, watching = null, shownJob = null, previewUrl = '', submitting = false, imageRequest = 0;
   const imageCache = new Map();
   const keys = new Map();   // same form content on this page -> same request key, so a resend after a lost reply is not a new job
@@ -129,10 +134,10 @@ export async function mount(host, platform) {
   async function loadForm(email, version) {
     const id = await draftId(email);
     if (version !== check) return;
-    const src = asset(`./form.html?v=20261213-a12b&embed=aias&draft=${id}`);
-    if (ui.form.getAttribute('src') !== src) ui.form.setAttribute('src', src);
+    const src = asset(`./form.html?v=20261221-map&embed=aias&draft=${id}`);
+    if (ui.form.getAttribute('src') !== src) { formReady = false; ui.form.setAttribute('src', src); }
   }
-  function unloadForm() { ui.form.removeAttribute('src'); }
+  function unloadForm() { formReady = false; pendingLoad = null; ui.form.removeAttribute('src'); }
 
   function resetSession() {
     session += 1; watching = null; shownJob = null; keys.clear(); ui.msg.textContent = ''; unloadForm();
@@ -178,13 +183,58 @@ export async function mount(host, platform) {
   }
 
   function onMessage(event) {
+    if (mapWin && event.source === mapWin) return onMapMessage(event);
     if (event.source !== ui.form.contentWindow || event.origin !== location.origin || !event.data) return;
     const data = event.data;
     if (data.type === 'a12:submit' && typeof data.id === 'string' && data.spec && typeof data.spec === 'object') {
       void submit(data.spec, Boolean(data.example), data.id);
+    } else if (data.type === 'a12:ready') {
+      formReady = true;
+      if (pendingLoad) { const load = pendingLoad; pendingLoad = null; ui.form.contentWindow?.postMessage(load, location.origin); }
+    } else if (data.type === 'a12:loaded' && data.from === 'map' && mapAnswer) {
+      mapAnswer(!data.failed, data.failed ? 'A12 表單讀不了這份資料，請改用「下載 site.json」再到 A12 匯入。'
+        : data.starting ? 'A12 已收到，開始排平面了；結果會顯示在 A12 視窗。'
+          : `A12 已收到，表單還有 ${Number(data.errors) || 0} 個地方要補，補完按「開始排平面」。`);
+      mapAnswer = null;
     }
   }
   window.addEventListener('message', onMessage);
+
+  // ---- 從地圖選基地 (A12-v2 map page, another origin): it opens from here and sends back { type: 'a12-site', spec } ----
+  function siteMapUrl(raw) {
+    try {
+      const url = new URL(String(raw || ''));
+      const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+      return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url.href : '';
+    } catch { return ''; }
+  }
+  function openMap() {
+    if (!mapUrl) return;
+    const url = new URL(mapUrl); url.searchParams.set('return', location.origin);
+    mapWin = window.open(url.href, 'a12-site-map');   // not noopener: the map answers through window.opener
+    mapSession = session;
+    ui.msg.textContent = mapWin ? '地圖已在新視窗打開；選好基地後在第 4 步按「送到 A12」。' : '瀏覽器擋住了地圖視窗，請允許這個網站開新視窗後再按一次。';
+    mapWin?.focus();
+  }
+  function onMapMessage(event) {
+    if (!mapUrl || event.origin !== new URL(mapUrl).origin) return;
+    const data = event.data;
+    if (!data || data.type !== 'a12-site' || !data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec)) return;
+    const source = event.source, origin = event.origin;
+    const answer = (ok, message) => { try { source.postMessage({ type: 'a12-site:received', ok, message }, origin); } catch { /* map closed */ } };
+    let size = 0; try { size = JSON.stringify(data.spec).length; } catch { size = Infinity; }
+    if (size > 2000000) return answer(false, '基地資料太大，請改用「下載 site.json」再到 A12 匯入。');
+    if (mapSession !== session || !allowed || !ui.form.getAttribute('src')) return answer(false, '請先在 A12 視窗登入、確認已開通，再按一次「送到 A12」。');
+    if (submitting || watching) return answer(false, 'A12 上一件還在計算中，完成後再按一次「送到 A12」。');
+    const load = { type: 'a12:load', spec: data.spec, submit: true, from: 'map' };
+    mapAnswer = answer;
+    answer(true, 'A12 已收到，正在帶進表單…');
+    if (formReady) ui.form.contentWindow?.postMessage(load, location.origin); else pendingLoad = load;
+    ui.msg.textContent = '已收到地圖選的基地。';
+    ui.form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.focus();
+  }
+  ui.map.addEventListener('click', openMap);
 
   async function watch(jobId, version = session) {
     const mark = {};
@@ -403,6 +453,7 @@ export async function mount(host, platform) {
       if (version !== check) return;
       if (a.allowed !== true) { ui.notice.textContent = '本功能使用需管理員開通'; return; }
       if (c.enabled !== true) { ui.notice.textContent = 'A12 暫停受理新任務，請稍後再試。'; return; }
+      mapUrl = siteMapUrl(c.site_map_url); ui.mapRow.hidden = !mapUrl;   // shown only when the server names the map page
       allowed = true; ui.access.hidden = true; ui.work.inert = false;
       await loadForm(next, version);
       if (version !== check) return;
