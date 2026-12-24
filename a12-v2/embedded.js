@@ -78,6 +78,50 @@ async function errorText(response, fallback) {
   return fallback;
 }
 
+// 地籍截圖讀字: sends the member's own screenshots and waits until the host has read them. alive() is asked after every step:
+// after a sign-out or a change of member this returns null and nothing is handed on. Errors carry a message for the member.
+export async function readScreenshots(files, { send, alive, progress = () => {}, wait = ms => new Promise(done => setTimeout(done, ms)), now = Date.now }) {
+  const stop = (message, login = false) => Object.assign(Error(message), { shown: true, login });
+  const refused = async response => {
+    if (response.status === 401) return stop('登入驗證已過期，請重新登入後再傳一次。', true);
+    const fallback = { 400: '一次最多 30 張，請分幾次傳。', 403: '本功能使用需管理員開通。', 404: '這次的結果已經過期，請再傳一次。', 413: '截圖太大（合計上限 60 MB），請分幾次傳。',
+      429: '目前排隊的截圖太多，請稍後再試。', 503: '截圖讀字目前沒有開放。' }[response.status] || '截圖讀取失敗。';
+    return stop(await errorText(response, fallback));
+  };
+  const body = new FormData();
+  for (const file of files) body.append('files', file);
+  let response;
+  try { response = await send('/api/a12/panel', { method: 'POST', body }, 120000); }   // no Content-Type: the browser adds the boundary
+  catch (error) { throw stop(error?.name === 'AbortError' ? '截圖上傳逾時。' : '無法連線到讀圖主機。'); }
+  if (!alive()) return null;
+  if (!response.ok) throw await refused(response);
+  const { job } = await response.json().catch(() => ({}));
+  if (!alive()) return null;
+  if (typeof job !== 'string' || !job) throw stop('截圖讀取失敗。');
+  let news = now(), count = 0;
+  for (let failures = 0; ;) {
+    await wait(1000);
+    if (!alive()) return null;
+    let data = null;
+    try {
+      response = await send('/api/a12/panel/' + encodeURIComponent(job), {}, 15000);
+      if (alive() && [401, 403, 404].includes(response.status)) throw await refused(response);
+      if (response.ok) data = await response.json();
+    } catch (error) { if (error.shown) { if (!alive()) return null; throw error; } }
+    if (!alive()) return null;
+    if (!data || !Array.isArray(data.parcels)) { if (++failures >= FAIL_LIMIT) throw stop('讀圖主機連線中斷。'); continue; }
+    failures = 0;
+    if (data.status === 'done') {
+      if (data.parcels.length !== files.length) throw stop('截圖讀取失敗。');   // results are matched to the files by position
+      return data.parcels;
+    }
+    const done = Number(data.done) || 0;
+    if (done > count) { count = done; news = now(); }
+    if (now() - news > 300000) throw stop('截圖讀取逾時。');   // no picture finished for 5 minutes; asked after the reply, so a computer that slept still gets a finished result
+    progress(done, files.length);
+  }
+}
+
 function formatTime(seconds) {
   const s = Math.max(0, Math.round(seconds));
   return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
@@ -88,7 +132,7 @@ export async function mount(host, platform) {
   const shadow = host.attachShadow({ mode: 'open' });
   await new Promise((resolve, reject) => {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261222-v2');
+    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261224-panel');
     link.onload = resolve; link.onerror = () => reject(Error('A12 樣式載入失敗，請重試。'));
     shadow.append(link);
   });
@@ -105,6 +149,7 @@ export async function mount(host, platform) {
 
   let mapUrl = '', mapWin = null, mapSession = -1, formReady = false, pendingLoad = null, mapAnswer = null;
   let allowed = false, owner, session = 0, check = 0, watching = null, shownJob = null, previewUrl = '', submitting = false, imageRequest = 0;
+  let panelOn = false, reading = null;   // 地籍截圖讀字: offered by the host right now; the upload being read
   const imageCache = new Map();
   const keys = new Map();   // same form content on this page -> same request key, so a resend after a lost reply is not a new job
   const token = () => platform.token() || '';
@@ -131,13 +176,13 @@ export async function mount(host, platform) {
   async function loadForm(email, version) {
     const id = await draftId(email);
     if (version !== check) return;
-    const src = asset(`./form.html?v=20261222-v2&embed=aias&draft=${id}`);
+    const src = asset(`./form.html?v=20261224-panel&embed=aias&draft=${id}`);
     if (ui.form.getAttribute('src') !== src) { formReady = false; ui.form.setAttribute('src', src); }
   }
   function unloadForm() { formReady = false; pendingLoad = null; ui.form.removeAttribute('src'); }
 
   function resetSession() {
-    session += 1; watching = null; shownJob = null; keys.clear(); ui.msg.textContent = ''; unloadForm();
+    session += 1; watching = null; shownJob = null; reading = null; panelOn = false; keys.clear(); ui.msg.textContent = ''; unloadForm();
     ui.history.replaceChildren(el('p', 'a12-hint', '尚無任務。'));
     clearImages(); showPanel('empty');
   }
@@ -179,6 +224,34 @@ export async function mount(host, platform) {
     } finally { submitting = false; }
   }
 
+  // ---- 地籍截圖讀字: the form's site tool hands us the files; the login token stays in this module ----
+  function sendPanelState() { if (formReady) ui.form.contentWindow?.postMessage({ type: 'a12:panel-state', available: panelOn }, location.origin); }
+  async function askPanel(version) {
+    let on = false;
+    try { const response = await timedFetch(api() + '/api/a12/panel', {}, 15000); on = response.ok && (await response.json()).enabled === true; } catch { /* not offered */ }
+    if (version !== check) return;
+    panelOn = on; sendPanelState();
+  }
+  async function readPanel(id, files) {
+    if (identity() !== owner) { void refreshAccess(); return; }   // this form belongs to the member who opened it
+    const version = session, mark = {};
+    reading = mark;   // a newer upload replaces the older one
+    const alive = () => version === session && reading === mark && identity() === owner;
+    const tell = message => { if (alive()) ui.form.contentWindow?.postMessage({ ...message, id }, location.origin); };
+    try {
+      if (!allowed) throw Object.assign(Error('本功能使用需管理員開通。'), { shown: true });
+      const parcels = await readScreenshots(files, {
+        send: (path, options, ms) => timedFetch(api() + path, { ...options, headers: auth() }, ms),
+        alive, progress: (done, count) => tell({ type: 'a12:panel-progress', done, count }),
+      });
+      if (parcels) tell({ type: 'a12:panel-result', parcels });
+    } catch (error) {
+      if (!alive()) return;
+      tell({ type: 'a12:panel-result', error: error.shown ? error.message : '截圖讀取失敗。' });
+      if (error.login) platform.login();
+    } finally { if (reading === mark) reading = null; }
+  }
+
   function onMessage(event) {
     if (mapWin && event.source === mapWin) return onMapMessage(event);
     if (event.source !== ui.form.contentWindow || event.origin !== location.origin || !event.data) return;
@@ -188,9 +261,12 @@ export async function mount(host, platform) {
     } else if (data.type === 'a12:ready') {
       formReady = true;
       ui.form.contentWindow?.postMessage({ type: 'a12:map', available: Boolean(mapUrl) }, location.origin);   // 地圖選基地：主機有設定網址才出現
+      sendPanelState();
       if (pendingLoad) { const load = pendingLoad; pendingLoad = null; ui.form.contentWindow?.postMessage(load, location.origin); }
     } else if (data.type === 'a12:open-map') {
       openMap();
+    } else if (data.type === 'a12:panel' && typeof data.id === 'string' && Array.isArray(data.files) && data.files.length && data.files.every(file => file instanceof File)) {
+      void readPanel(data.id, data.files);
     } else if (data.type === 'a12:loaded' && data.from === 'map' && mapAnswer) {
       mapAnswer(!data.failed, data.failed ? 'A12 表單讀不了這份資料，請改用「下載 site.json」再到 A12 匯入。'
         : data.step === 'confirm' ? 'A12 已收到基地。請回 A12 視窗，先補齊並確認基地。'
@@ -440,6 +516,7 @@ export async function mount(host, platform) {
     ui.login.hidden = Boolean(token()); ui.retry.hidden = !token();
     if (!token()) { ui.notice.textContent = '請先登入會員後使用 A12-v2 自動排平面-高層建築（測試中）。'; return; }
     ui.notice.textContent = '正在確認使用權限…';
+    void askPanel(version);   // on its own: a slow or missing answer must not hold up the form
     try {
       const [access, config] = await Promise.all([
         timedFetch(api() + '/api/a12/access', { headers: auth() }, 15000),

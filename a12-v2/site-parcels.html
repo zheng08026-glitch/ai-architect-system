@@ -46,6 +46,9 @@ table.grid td.m { font-family: var(--mono); text-align: right; white-space: nowr
 table.grid tfoot td { font-weight: 600; border-top: 1px solid var(--line); }
 .s-ok { color: var(--ok); } .s-bad, .s-missing { color: var(--bad); } .s-noarea, .s-extra { color: var(--warn); }
 tr.bad td { background: rgba(179, 38, 30, .06); }
+table.grid tr.info td { padding: 0 6px 8px; font-size: .85rem; color: var(--muted); }
+table.grid tr.info .ask { margin: 4px 0 0; color: var(--warn); max-width: calc(100vw - 100px); } table.grid tr.info .ask button { margin-left: 6px; color: var(--ink); }
+#readBox { margin: 0 0 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; } #readBox[hidden] { display: none; } #readBox p { margin: 8px 0 0; } @media (max-width: 420px) { #readBox:not([hidden]) ~ .tbl input { min-width: 6.5em; } }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
 .seg button { border: 0; border-radius: 0; padding: 6px 14px; }
 .seg button[aria-pressed=true] { background: var(--road); color: #fff; }
@@ -550,7 +553,7 @@ function siteJson(cur, created) {
 }
 
 
-// ---------- 截圖描地籍（easymap、全國土地使用分區查詢系統；全部在瀏覽器裡算，截圖不上傳） ----------
+// ---------- 截圖描地籍（easymap、全國土地使用分區查詢系統；描繪全部在瀏覽器裡算；截圖只有按「上傳查詢截圖」時才會傳到 AIAS 主機讀字，讀完就刪除） ----------
 // 做法：地籍線（洋紅）與分區界線（棕、黃）當牆；牆上小於 60 px 的碎塊（地號文字）拿掉；在地號裡點一下 → 填色到牆為止；
 // 範圍外擴 2 px 到線中間 → 描邊 → 簡化（2 px）→ 拿掉幾乎直線的點（轉角 < 6° 或偏離 < 4 px）。比例尺用各筆登記面積換算。
 const TR = { img: null, W: 0, H: 0, wall: null, parcels: [], sel: null, drag: null, msg: '' };
@@ -1319,6 +1322,7 @@ function render() {
 }
 function updateResults() {   // 只重畫核對與產出（清單欄位不重畫，游標不會跳走）
   const rs = document.getElementById('rowSum'); if (rs) rs.textContent = fmt(S.rows.reduce((a, r) => a + (Number(r.area) > 0 ? Number(r.area) : 0), 0));
+  const rm = document.getElementById('readMsg'); if (rm) rm.textContent = readText();
   if (TR.img) renderTrace();   // 截圖的登記面積與比例跟著清單
   const a = document.getElementById('chk'), b = document.getElementById('out');
   if (a) a.replaceWith(checkCard()); if (b) b.replaceWith(outCard());
@@ -1333,17 +1337,36 @@ function blockers(cur) {
   if (g.arcs > 0) B.push(`用到的圖層有 ${g.arcs} 條圓弧或曲線（面積會不準）：請在 CAD 把弧線轉成短直線再匯出`);
   if (/^DXF/.test(g.source) && g.arcs === undefined) B.push('這是舊版存下來的結果，請重新讀一次 DXF');
   if (dupRows().length) B.push('地籍清單有重複的列');
+  const open = openAsks(S.rows).length;
+  if (open) B.push(`地籍清單還有 ${open} 項沒確認`);
+  if (READ.id) B.push('截圖還在讀取');
+  const late = notMerged(cur);
+  if (late.length) B.push(`地號 ${late.join('、')} 還沒併進基地範圍：請在「地籍截圖描繪」按合併，或從清單刪掉`);
+  const moved = areaMoved(cur);
+  if (moved.length) B.push(`地號 ${moved.join('、')} 的登記面積在合併之後改過，比例會不對：請在「地籍截圖描繪」重新合併`);
   return B;
 }
+
+function notMerged(cur) {   // 截圖讀進清單、但上次合併的基地範圍裡沒有的地號
+  if (!cur.rec || !/^地籍截圖/.test(cur.g.source)) return [];
+  const rows = S.rows.filter(r => normNo(r.no));
+  return cur.rec.rows.filter((r, i) => r.status === 'missing' && rows[i] && rows[i].place).map(r => r.no);
+}
+
+const areasNow = () => Object.fromEntries(S.rows.filter(r => r.place && normNo(r.no)).map(r => [rowLabel(S.rows, r), Number(r.area) || 0]));   // 截圖讀進來的各筆登記面積
+function areaMoved(cur) { const was = cur.g.regs || {}, now = areasNow(); return Object.keys(now).filter(k => was[k] > 0 && was[k] !== now[k]); }   // 比例是用合併當下的登記面積換算的
 
 // ---------- 01 地籍清單 ----------
 function rowsCard() {
   const c = card('01', '地籍清單', '照土地登記謄本填：地段、地號、登記面積、地目（使用分區）。可以從 Excel 複製整段貼到下面的框。', 'rows');
+  c.append(readBox());
   const tb = h('tbody', {});
   S.rows.forEach((r, k) => {
-    const inp = (key, cls, ph) => { const e = h('input', { type: 'text', class: cls || null, value: r[key] || '', placeholder: ph || null, 'aria-label': key }); e.addEventListener('change', () => { r[key] = key === 'no' ? normNo(e.value) : e.value.trim(); if (key === 'no') e.value = r.no; save(); updateResults(); }); return e; };
+    let info = infoRow(r);
+    const inp = (key, cls, ph) => { const e = h('input', { type: 'text', class: cls || null, value: r[key] || '', placeholder: ph || null, 'aria-label': key }); e.addEventListener('change', () => { r[key] = key === 'no' ? normNo(e.value) : e.value.trim(); if (key === 'no') e.value = r.no; if (settle(r, key)) { if (join(S.rows, r, rebind) !== r) { save(); return render(); } const n = infoRow(r); info.replaceWith(n || ''); info = n; } save(); updateResults(); }); return e; };
     tb.append(h('tr', {}, h('td', { class: 'm', text: String(k + 1) }), h('td', {}, inp('sec', null, '地段')), h('td', {}, inp('no', null, '例 453')), h('td', {}, inp('area', 'num', 'm²')), h('td', {}, inp('zone', null, '例 第三種商業區')),
       h('td', {}, h('button', { type: 'button', class: 'small ghost', 'aria-label': '刪除這一列', onclick: () => { S.rows.splice(k, 1); save(); render(); } }, '刪除'))));
+    if (info) tb.append(info);
   });
   const sum = S.rows.reduce((a, r) => a + (Number(r.area) > 0 ? Number(r.area) : 0), 0);
   const t = h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['#', '地段', '地號', '登記面積 m²', '地目（使用分區）', ''].map(x => h('th', { text: x })))), tb,
@@ -1352,22 +1375,152 @@ function rowsCard() {
   const pm = h('span', { class: 'note', 'aria-live': 'polite' });
   c.append(h('div', { class: 'tbl' }, t),
     h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { type: 'button', onclick: () => { const last = S.rows[S.rows.length - 1]; S.rows.push({ sec: last ? last.sec : '', no: '', area: '', zone: last ? last.zone : '' }); save(); render(); } }, '加一列'),
-      S.rows.length ? h('button', { type: 'button', class: 'ghost', onclick: () => { if (confirmClear()) { S.rows = []; save(); render(); } } }, '清空清單') : null),
+      S.rows.length ? h('button', { type: 'button', class: 'ghost', onclick: () => { if (confirmClear()) { S.rows = []; READ.n = 0; READ.msg = ''; save(); render(); } } }, '清空清單') : null),
     h('details', { open: S.rows.length ? null : true }, h('summary', { text: '從 Excel 貼上' }), ta,
       h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { type: 'button', class: 'primary', onclick: () => {
         const r = parseRows(ta.value);
         if (r.bad.length) { pm.textContent = `第 ${r.bad.join('、')} 行看不懂（要有地號和面積）`; return; }
         if (!r.rows.length) { pm.textContent = '沒有讀到資料'; return; }
         const cs = carried(S.rows);
-        for (const x of r.rows) { const k = S.rows.findIndex((y, j) => normNo(y.no) === x.no && secEq(cs[j], x.sec || '')); if (k >= 0) Object.assign(S.rows[k], x); else S.rows.push(x); }
+        for (const x of r.rows) { const k = S.rows.findIndex((y, j) => normNo(y.no) === x.no && secEq(cs[j], x.sec || '')); if (k >= 0) { const r = Object.assign(S.rows[k], x); r.ask = (r.ask || []).filter(a => !ASK_KEY[a.field] || !filled(r, ASK_KEY[a.field])); } else S.rows.push(x); }   // 使用者自己貼了值的欄位：不用再確認
         save(); render();
       } }, '帶入清單'), pm)));
   return c;
 }
 function carried(rows) { let last = ''; return rows.map(r => { if (String(r.sec || '').trim()) last = String(r.sec).trim(); return last; }); }   // 地段空白＝沿用上一列
-function dupRows() { const cs = carried(S.rows), seen = new Map(), d = []; S.rows.forEach((r, j) => { const n = normNo(r.no); if (!n) return; const k = cs[j].replace(/段/g, '') + '|' + n; if (seen.has(k)) d.push((cs[j] ? cs[j] + ' ' : '') + n); seen.set(k, 1); }); return d; }
+function dupRows() { const cs = carried(S.rows), seen = new Map(), d = []; S.rows.forEach((r, j) => { const n = normNo(r.no); if (!n || undecided(r)) return; const k = cs[j].replace(/段/g, '') + '|' + n; if (seen.has(k)) d.push((cs[j] ? cs[j] + ' ' : '') + n); seen.set(k, 1); }); return d; }
 let clearArmed = 0;
 function confirmClear() { const now = Date.now(); if (now - clearArmed < 4000) return true; clearArmed = now; const b = document.querySelector('#rows .ghost:not(.small)'); if (b) b.textContent = '再按一次確定清空'; return false; }
+
+// --- 截圖讀字：截圖交給上層 A12 送到主機，讀到的地段、地號、面積填進清單 ---
+// r.ask：這一列還要使用者處理的項目 [{ field, message, pick, need }]。pick＝擇一的值；need＝沒讀到，要自己填；都沒有＝按「正確」或直接改欄位
+const ASK_KEY = { section: 'sec', landNo: 'no', areaM2: 'area' };
+function readRow(p) {   // 主機讀到的一張 → 清單的一列。沒讀到的留空，不猜
+  const text = v => typeof v === 'string' ? v.trim() : '';
+  const sec = text(p.section), no = normNo(text(p.landNo)), area = Number(p.areaM2) > 0 ? String(Number(p.areaM2)) : '', ask = [];
+  for (const c of Array.isArray(p.confirm) ? p.confirm : []) {
+    if (!c || !text(c.field)) continue;
+    const pick = c.field === 'section' ? [...new Set([text(c.found), text(c.read)].filter(Boolean))] : [];
+    ask.push(Object.assign({ field: c.field, message: text(c.message) || '讀到的內容不清楚，請確認' }, pick.length && text(c.found) ? { pick } : {}));
+  }
+  const need = (v, field, name) => { if (!v && !ask.some(a => a.field === field)) ask.push({ field, need: true, message: `截圖上沒讀到${name}，請自己填` }); };
+  need(sec, 'section', '地段'); need(no, 'landNo', '地號'); need(area, 'areaM2', '登記面積');   // 地段空白會沿用上一列，所以一定要填
+  const q = p.place && typeof p.place === 'object' ? p.place : {}, county = text(q.county), town = text(q.town);
+  return { sec, no, area, zone: text(p.zoning && p.zoning.name), place: county + (town === county ? '' : town) + text(q.village) || (Array.isArray(p.missing) && p.missing.includes('twd97') ? '截圖上沒讀到坐標，查不到位置和分區' : '查不到這個坐標的位置'), ask };   // 新竹市、嘉義市的「區」查到的也是市名
+}
+function pinNext(rows, k) { const n = rows[k + 1]; if (n && !String(n.sec || '').trim()) n.sec = carried(rows)[k + 1]; }   // 改這一列的地段前，下一列沿用的地段先寫下來，不要跟著變
+const undecided = r => (Array.isArray(r.ask) ? r.ask : []).some(a => a.field === 'section' || a.field === 'landNo');   // 是哪一筆還沒確定：先自己一列，不動別列
+function takeRead(r, x) {   // 同一筆：用讀到的 x 更新清單的 r。面積不同時先留原本的，等使用者選
+  const old = Number(r.area) > 0 ? Number(r.area) : 0; let ask = x.ask;
+  if (old && x.area && Math.abs(old - Number(x.area)) > 0.005) ask = ask.filter(a => a.field !== 'areaM2').concat({ field: 'areaM2', message: `清單原本填 ${old} m²，截圖讀到 ${x.area} m²，請確認用哪一個`, pick: [x.area, String(r.area)] });
+  else if (x.area) r.area = x.area;
+  else if (old) ask = ask.filter(a => a.field !== 'areaM2');
+  if (!String(r.sec || '').trim() && (r.ask || []).some(a => a.field === 'section')) r.sec = x.sec;
+  if (!String(r.zone || '').trim()) r.zone = x.zone;
+  if (x.src) r.src = x.src;
+  r.place = x.place; r.ask = (r.ask || []).filter(a => !a.need && !ask.some(b => b.field === a.field)).concat(ask);   // 之前還沒確認的留著
+}
+function join(rows, r, moved = () => {}) {   // 地段、地號都確定了：清單已經有同一筆就併過去。回傳最後是哪一列
+  const cs = carried(rows), sec = cs[rows.indexOf(r)], no = normNo(r.no);
+  const twin = !undecided(r) && no && sec ? rows.find((y, j) => y !== r && normNo(y.no) === no && !undecided(y) && secEq(cs[j], sec)) : null;
+  if (!twin) return r;
+  takeRead(twin, r); pinNext(rows, rows.indexOf(r)); rows.splice(rows.indexOf(r), 1); moved(r, twin); return twin;
+}
+function applyReads(rows, parcels, keys = [], moved) {   // 填進清單；回傳每張對到的那一列（讀不了的是 null）。keys：每張檔案的識別，同一張再傳一次要回到原來那一列
+  return parcels.map((p, i) => {
+    if (!p || p.error || p.pending) return null;
+    const x = readRow(p); if (keys[i]) x.src = keys[i];
+    const again = x.src && rows.find(y => y.src === x.src);
+    if (again && !undecided(again)) { x.ask = x.ask.filter(a => a.field === 'areaM2'); if (x.area && !filled(again, 'area')) takeRead(again, x); return again; }   // 使用者已經確認過的：只補空的
+    if (again) {
+      if (x.sec) { pinNext(rows, rows.indexOf(again)); again.sec = x.sec; } if (x.no) again.no = x.no;
+      again.ask = again.ask.filter(a => a.field !== 'section' && a.field !== 'landNo'); x.ask = x.ask.filter(a => !(a.need && filled(again, ASK_KEY[a.field])));
+      takeRead(again, x); return join(rows, again, moved);
+    }
+    rows.push(x); return join(rows, x, moved);
+  });
+}
+function chooseSection(rows, r, v, moved) { pinNext(rows, rows.indexOf(r)); r.sec = v; r.ask = r.ask.filter(a => a.field !== 'section'); return join(rows, r, moved); }
+function openAsks(rows) { return rows.flatMap(r => Array.isArray(r.ask) ? r.ask : []); }
+const filled = (r, key) => key === 'area' ? Number(r.area) > 0 : !!String(r[key] || '').trim();
+function settle(r, key) {   // 使用者填了這一欄：那一項就算確認過（空白或 0 不算）
+  if (!Array.isArray(r.ask) || !filled(r, key)) return false;
+  const left = r.ask.filter(a => ASK_KEY[a.field] !== key), done = left.length < r.ask.length;
+  r.ask = left; return done;
+}
+const rebind = (r, to) => SH.forEach(sh => { if (sh.row === r) sh.row = to; sh.parcels.forEach(p => { if (p.row === r) p.row = to; }); });   // 兩列併成一列：圖上的那一筆跟著改
+function answer(r, a, v) {   // 按了確認按鈕（v：選的值；沒有＝讀到的是對的）
+  if (v !== undefined && a.field === 'section') chooseSection(S.rows, r, v, rebind);
+  else { if (v !== undefined) r[ASK_KEY[a.field]] = v; r.ask = r.ask.filter(b => b !== a); join(S.rows, r, rebind); }
+  save(); render();
+  const next = document.querySelector('#rows tr.info button'); if (next) next.focus();
+}
+function infoRow(r) {   // 清單每一列下面：查到的位置、還要確認的項目
+  const ask = Array.isArray(r.ask) ? r.ask : [], place = panelOn && r.place;
+  if (!place && !ask.length) return null;
+  return h('tr', { class: 'info' }, h('td', {}), h('td', { colspan: '5' }, place ? `位置：${place}` : '', ask.map(a => h('p', { class: 'ask' }, a.message,
+    a.need || (!a.pick && ASK_KEY[a.field] && !filled(r, ASK_KEY[a.field])) ? '' : a.pick ? a.pick.map(v => h('button', { type: 'button', class: 'small', onclick: () => answer(r, a, v) }, a.field === 'areaM2' ? `用 ${v} m²` : `是「${v}」`))
+      : h('button', { type: 'button', class: 'small', onclick: () => answer(r, a) }, '正確')))));
+}
+let panelOn = false, READ = { id: '', files: null, msg: '', bad: [], n: 0, note: '' };   // READ.id 有值＝正在讀；n＝剛讀好幾張
+function readText() {   // 還有幾項要確認：跟著清單變
+  if (!READ.n) return READ.msg;
+  const open = openAsks(S.rows).length;
+  return `讀好 ${READ.n} 張，已填進下面的清單。` + (open ? `還有 ${open} 項要請你確認或補上。` : '請和截圖核對一次。') + READ.note;
+}
+function readBox() {   // 主機沒開放讀字時整塊不出現
+  const pick = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/bmp,image/gif', multiple: true, hidden: true, id: 'readFile' });
+  pick.addEventListener('change', () => { const fs = Array.from(pick.files || []); pick.value = ''; if (fs.length) startRead(fs); });
+  return h('div', { id: 'readBox', hidden: !panelOn && !READ.id }, pick,
+    h('button', { type: 'button', class: 'primary', id: 'readBtn', disabled: READ.id ? true : null, onclick: () => pick.click() }, '上傳查詢截圖，自動填地號和面積'),
+    h('p', { class: 'note', text: '在國土測繪圖資服務雲（maps.nlsc.gov.tw）查到地號後截圖，左邊的查詢結果要看得到地號、面積和坐標；一次查一筆、每筆截一張，可以一起選進來。同一批截圖也會拿去描基地範圍，不用再上傳。' }),
+    h('p', { class: 'note', text: '截圖會傳到 AIAS 主機讀字，讀完就刪除。' }),
+    h('p', { id: 'readMsg', 'aria-live': 'polite', text: readText() }), READ.bad.map(t => h('p', { class: 's-bad', text: t })));
+}
+function readMsg(t) { READ.msg = t; const e = document.getElementById('readMsg'); if (e) e.textContent = t; }
+function startRead(files) {
+  if (READ.id) return;
+  READ.bad = []; READ.n = 0;
+  if (files.length > 30) { render(); return readMsg('一次最多 30 張，請分幾次傳。'); }
+  if (files.reduce((a, f) => a + f.size, 0) > 60e6) { render(); return readMsg('截圖太大（合計上限 60 MB），請分幾次傳。'); }
+  READ.id = `${Date.now()}-${Math.random().toString(36).slice(2)}`; READ.files = files;
+  render(); readMsg(`主機讀取中（${files.length} 張）…`);
+  window.parent.postMessage({ type: 'a12:panel', id: READ.id, files }, location.origin);   // 原始檔，不縮小、不轉檔
+}
+function failText(error) {   // 主機的說明有的沒有句號，有的已經寫了要自己填
+  const why = (typeof error === 'string' && error.trim() ? error.trim() : '截圖讀取失敗').replace(/[。．.]+$/, '');
+  return `${why}。` + (/自己(填|輸入)/.test(why) ? '' : '請先自己填地號和面積，或稍後再試。');
+}
+function keepTyping() { const e = document.activeElement; if (e && e !== document.body) e.blur(); }   // 正在打的欄位先存起來，重畫才不會不見
+let told = false;
+function tellForm() {   // 外層表單：剛上傳的截圖還沒用到基地時，不要讓人帶著舊基地往下走
+  const on = !!(READ.id || READ.n || openAsks(S.rows).length);
+  if (EMBED && on !== told) { told = on; window.parent.postMessage({ type: 'a12:tool-pending', on }, location.origin); }
+}
+async function endRead(d) {
+  const files = READ.files, parcels = Array.isArray(d.parcels) && d.parcels.length === files.length ? d.parcels : null;
+  READ.id = ''; READ.files = null;
+  keepTyping();
+  const got = parcels ? applyReads(S.rows, parcels, files.map(fileKey), rebind) : null;
+  const trace = S.mode === 'shot' || (!DX && !(S.geo && !/^地籍截圖/.test(S.geo.source)));   // 已經用 DXF 或座標的，只填清單，不換掉地籍圖
+  if (trace) S.mode = 'shot';
+  if (got) {
+    READ.bad = parcels.flatMap((p, i) => p.error ? [`${files[i].name}：${String(p.error)}`] : []);
+    READ.n = got.filter(Boolean).length; READ.note = trace ? '' : '地籍圖沿用你原本選的，這批截圖沒有拿去描。'; READ.msg = '沒有讀到可用的資料，請自己填地號和面積。';
+  } else READ.msg = failText(d.error) + (trace ? '截圖已經放到下面的「地籍截圖描繪」，不用再上傳。' : '');
+  save(); render();
+  if (!trace) return;
+  while (shBusy) await tick();   // 前一批截圖還在描
+  await addShots(files, got);
+}
+if (EMBED) window.addEventListener('message', ev => {
+  if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data) return;
+  const d = ev.data;
+  if (d.type === 'a12:panel-state') { if (panelOn !== (d.available === true)) { panelOn = !panelOn; keepTyping(); render(); } }
+  else if (!READ.id || d.id !== READ.id) return;
+  else if (d.type === 'a12:panel-progress') readMsg(`主機讀取中（${Number(d.done) || 0}／${READ.files.length} 張）…`);
+  else if (d.type === 'a12:panel-result') void endRead(d);
+});
 
 // ---------- 02 地籍圖 ----------
 function sourceCard() {
@@ -1486,10 +1639,20 @@ function useShot(i) {
   Object.assign(TR, sh ? { img: sh.img, url: sh.url, W: sh.W, H: sh.H, wall: sh.wall, parcels: sh.parcels } : { img: null, url: '', W: 0, H: 0, wall: null, parcels: [] }, { sel: null, vsel: null, drag: null, hand: null });
 }
 const allTr = () => SH.flatMap((sh, i) => sh.parcels.map(p => ({ p, sh, i, T: sh.T })));
-function syncTr() { allTr().forEach(({ p }) => { const j = rowFor(p.no), r = j >= 0 ? S.rows[j] : null; p.area = r && Number(r.area) > 0 ? Number(r.area) : ''; }); }
+function rowLabel(rows, r) {   // 這一列在圖上的標籤：不同地段有同一個地號時才加地段
+  const no = normNo(r.no), cs = carried(rows), sec = cs[rows.indexOf(r)] || '';
+  return no && sec && rows.some((y, j) => normNo(y.no) === no && !secEq(cs[j], sec)) ? `${sec} ${no}` : no;
+}
+function syncTr() { allTr().forEach(({ p }) => { if (p.row && S.rows.includes(p.row)) p.no = rowLabel(S.rows, p.row); const j = rowOf(p), r = j >= 0 ? S.rows[j] : null; p.area = r && Number(r.area) > 0 ? Number(r.area) : ''; }); }
 function nextNo() { const used = new Set(allTr().map(o => normNo(o.p.no))); const r = S.rows.find(r => r.no && !used.has(normNo(r.no))); return r ? normNo(r.no) : ''; }
+function tag(sh) {   // 新描的一筆要用的地號：這張截圖讀到的那一列（還沒用過的話），否則照清單順序
+  const r = sh && sh.row && S.rows.includes(sh.row) && !allTr().some(o => o.p.row === sh.row) ? sh.row : null;
+  return r ? { no: rowLabel(S.rows, r), row: r } : { no: sh && sh.query ? '' : nextNo() };   // query＝查詢截圖：沒讀到就留空，不猜
+}
+const unnamed = () => allTr().filter(o => o.sh.query && (!String(o.p.no || '').trim() || rowOf(o.p) < 0));   // 查詢截圖描出來、還沒對到清單哪一列的
 function shotMpp(sh) { const ps = sh.parcels.filter(p => Number(p.area) > 0); return ps.length ? Math.sqrt(ps.reduce((a, p) => a + Number(p.area), 0) / ps.reduce((a, p) => a + pxArea(p.poly), 0)) : null; }
-const rowKey = p => { const j = rowFor(p.no); return j >= 0 ? 'r' + j : 't' + String(p.no || '').trim(); };   // 「1」和「甲段 1」對到清單同一列＝同一筆
+const rowOf = p => p.row && S.rows.includes(p.row) ? S.rows.indexOf(p.row) : rowFor(p.no);
+const rowKey = p => { const j = rowOf(p); return j >= 0 ? 'r' + j : 't' + String(p.no || '').trim(); };   // 「1」和「甲段 1」對到清單同一列＝同一筆
 function mergeItems() { return allTr().filter(o => o.sh.T).map(o => ({ poly: o.p.poly, T: o.sh.T, holes: o.p.holes, area: o.p.area, key: rowKey(o.p) })); }
 function trScaleAll() { return trScaleOf(mergeItems()); }
 function dupNos() {   // 同一筆在不同截圖都描了（同一張裡同一個地號分成幾塊是允許的）
@@ -1535,8 +1698,16 @@ async function alignAll() {   // 還沒對上的，逐張跟已對上的比；�
   renumberFresh(allTr(), S.rows); syncTr();
   shBusy = ''; renderTrace();
 }
-async function addShots(files) {
-  for (const f of files) {
+const fileKey = f => [f.name, f.size, f.lastModified].join('|');
+async function addShots(files, reads) {   // reads：每張讀到的那一列（截圖讀字）；有這個就不猜地號，讀不到的留空
+  for (const [n, f] of Array.from(files).entries()) {
+    const same = reads !== undefined && SH.find(s => s.key === fileKey(f));
+    if (same) {   // 重試或重傳
+      const p = same.parcels.find(p => p.auto) || same.parcels.find(p => !String(p.no || '').trim());
+      if (!same.query) same.parcels.forEach(q => { if (!q.hand) q.no = ''; });   // 之前照清單順序猜的地號不算
+      same.query = true; if (reads && reads[n]) { same.row = reads[n]; if (p) p.row = reads[n]; }
+      useShot(SH.indexOf(same)); syncTr(); continue;
+    }
     shBusy = `讀取 ${f.name}…`; renderTrace(); await tick();
     const url = URL.createObjectURL(f), im = new Image();
     try { await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; }); } catch (e) { shBusy = ''; TR.msg = `${f.name} 不是圖片`; continue; }
@@ -1544,15 +1715,18 @@ async function addShots(files) {
     const W = Math.round(im.naturalWidth * k), H = Math.round(im.naturalHeight * k);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, W, H); URL.revokeObjectURL(url);
     const data = cx.getImageData(0, 0, W, H).data, root = !SH.some(s => s.T);
-    const sh = { name: `截圖 ${SH.length + 1}`, file: f.name, img: cv, url: cv.toDataURL('image/jpeg', 0.85), W, H, wall: trBuildWall(data, W, H), parcels: [], T: root ? ID : null, via: null, why: '' };
+    const sh = { name: `截圖 ${SH.length + 1}`, file: f.name, key: fileKey(f), img: cv, url: cv.toDataURL('image/jpeg', 0.85), W, H, wall: trBuildWall(data, W, H), parcels: [], T: root ? ID : null, via: null, why: '', query: reads !== undefined, row: reads && reads[n] || null };
     SH.push(sh); useShot(SH.length - 1);
     const a = trStart(sh, data);   // 查詢那一筆（粉紅底或紅色地標）自動描好
-    if (a.poly) { sh.parcels.push({ poly: a.poly, no: nextNo(), area: '', holes: a.holes || 0, leak: a.leak, auto: true, fresh: true }); syncTr(); }
+    if (a.poly) { sh.parcels.push(Object.assign({ poly: a.poly, no: sh.query ? '' : nextNo(), area: '', holes: a.holes || 0, leak: a.leak, auto: true }, sh.query ? { row: sh.row } : { fresh: true })); syncTr(); }
     sh.auto = a.poly ? '' : a.why;
   }
   await alignAll();
+  if (reads !== undefined && SH[shCur] && !SH[shCur].parcels.length) { const k = SH.findLastIndex(x => x.parcels.length); if (k >= 0) useShot(k); }   // 最後一張讀不了：停在有描好的那張
   const last = SH[shCur];
-  TR.msg = last && last.parcels.some(p => p.auto) ? '查詢的那一筆已自動描好，請看描出來的框有沒有貼著地籍線。地號：第 1 張依清單順序，之後用面積挑最接近的，請到下面表格核對。還有沒描到的，在那一筆範圍裡點一下。' : '在每一筆地號範圍裡點一下（不要點在線或字上）。地號會依清單順序自動帶入，可以再改。';
+  TR.msg = reads !== undefined ? (last && last.parcels.some(p => p.auto) ? '查詢的那一筆已自動描好，請看描出來的框有沒有貼著地籍線。' : '在查詢的那一筆範圍裡點一下（不要點在線或字上）。')
+      + (reads && reads.every(Boolean) ? '地號用截圖上讀到的。' : '沒讀到地號的，請先在上面的清單填好，再到下面表格填同一個地號。')
+    : last && last.parcels.some(p => p.auto) ? '查詢的那一筆已自動描好，請看描出來的框有沒有貼著地籍線。地號：第 1 張依清單順序，之後用面積挑最接近的，請到下面表格核對。還有沒描到的，在那一筆範圍裡點一下。' : '在每一筆地號範圍裡點一下（不要點在線或字上）。地號會依清單順序自動帶入，可以再改。';
   renderTrace();
 }
 let shFile = null;
@@ -1641,7 +1815,7 @@ function handBar() {   // 線真的斷掉、描不出來時的退路：自己沿
   return h('div', { class: 'row', style: 'margin:6px 0' }, h('span', { class: 'note', text: `已點 ${n} 個轉角` }),
     btn('完成這一筆', 'small primary', n >= 3, () => {
       if (!isSimple(TR.hand)) { TR.msg = '邊線交叉了，請退回上一點，依序沿著地界點。'; renderTrace(); return; }
-      TR.parcels.push({ poly: TR.hand, no: nextNo(), area: '', holes: 0 }); TR.hand = null; TR.sel = null; TR.msg = '這一筆點好了。要修就點那一筆、拖紅點。'; renderTrace();
+      TR.parcels.push({ poly: TR.hand, ...tag(SH[shCur]), area: '', holes: 0 }); TR.hand = null; TR.sel = null; TR.msg = '這一筆點好了。要修就點那一筆、拖紅點。'; renderTrace();
     }), btn('退回一點', 'small', n > 0, () => { TR.hand.pop(); renderTrace(); }), btn('取消', 'small ghost', true, () => { TR.hand = null; TR.msg = ''; renderTrace(); }));
 }
 function renderTrace() {
@@ -1685,7 +1859,7 @@ function renderTrace() {
     if (TR.sel !== null) { TR.sel = null; TR.vsel = null; renderTrace(); return; }
     const [x, y] = toImg(ev), r = trClick(sh, Math.min(W - 1, Math.max(0, x)), Math.min(H - 1, Math.max(0, y))), poly = r.poly;
     if (!poly) { TR.msg = r.why + '；或按「自己點轉角」，沿著地界一個一個點。'; renderTrace(); return; }
-    TR.parcels.push({ poly, no: nextNo(), area: '', holes: r.holes, leak: r.leak });   // 這一筆中間包著別的地：描邊只取外框，要擋下
+    TR.parcels.push({ poly, ...tag(sh), area: '', holes: r.holes, leak: r.leak });   // 這一筆中間包著別的地：描邊只取外框，要擋下
     TR.msg = `第 ${TR.parcels.length} 筆描好了（${poly.length} 個轉角）。要修就點那一筆、拖紅點；點邊上的小白點可以加轉角。`;
     renderTrace();
   });
@@ -1702,13 +1876,13 @@ function renderTrace() {
   const tb = h('tbody', {});
   items.forEach(({ p, sh: s2, i }, k) => {
     const ga = s && s2.T ? pxArea(p.poly) * Math.pow(s * s2.T.s, 2) : null, diff = ga && p.area ? ga / p.area - 1 : null, isDup = dup.has(p);
-    const no = h('input', { type: 'text', value: p.no, list: 'rowNos2', style: 'width:7em', 'aria-label': '地號' }); no.addEventListener('change', () => { const L = splitLabel(no.value); p.no = L.sec ? `${L.sec} ${L.no}` : L.no; renderTrace(); });
+    const no = h('input', { type: 'text', value: p.no, list: 'rowNos2', style: 'width:7em', 'aria-label': '地號' }); no.addEventListener('change', () => { const L = splitLabel(no.value); p.row = null; p.hand = true; p.no = L.sec ? `${L.sec} ${L.no}` : L.no; renderTrace(); });
     tb.append(h('tr', { class: overTol(diff) || isDup ? 'bad' : null }, h('td', { class: 'm', text: String(k + 1) }), multi ? h('td', { text: s2.name + (s2.T ? '' : ' ⚠') }) : '', h('td', {}, no),
       h('td', { class: 'm', text: p.area ? fmt(p.area) : '清單沒有' }), h('td', { class: 'm', text: ga ? fmt(ga) : '—' }),
       h('td', { class: 'm ' + (isDup ? 's-bad' : diff === null ? '' : overTol(diff) ? 's-bad' : 's-ok'), text: isDup ? '重複' : pct(diff) }),
       h('td', {}, h('button', { type: 'button', class: 'small ghost', onclick: () => { useShot(i); TR.sel = s2.parcels.indexOf(p); renderTrace(); } }, '修改'))));
   });
-  const why = unreg.length ? `${unreg.map(x => x.name).join('、')} 還沒對上，先對位才能合併。` : dup.size ? `地號 ${[...new Set([...dup].map(p => p.no))].join('、')} 在不同截圖都描了，請刪掉多的那一筆。` : '';
+  const open = unnamed(), why = open.length ? `${[...new Set(open.map(o => o.sh.name))].join('、')} 描的那一筆還沒有對到清單的地號：請在清單填好，再到上面表格填同一個地號；不要的就按「修改」刪掉那一筆。` : unreg.length ? `${unreg.map(x => x.name).join('、')} 還沒對上，先對位才能合併。` : dup.size ? `地號 ${[...new Set([...dup].map(p => p.no))].join('、')} 在不同截圖都描了，請刪掉多的那一筆。` : '';
   area.append(h('datalist', { id: 'rowNos2' }, S.rows.map(r => h('option', { value: r.no }))),
     h('div', { class: 'tbl' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['#'].concat(multi ? ['截圖'] : [], ['地號', '登記面積 m²', '描繪面積 m²', '差', '']).map(x => h('th', { text: x })))), tb)),
     h('p', { class: 'note', text: s ? `比例：每像素 ${s.toFixed(4)} m（${multi ? '以截圖 1 為準，' : ''}用登記面積合計換算，所以描繪合計會等於登記合計）。單筆差超過 ±3% 標紅：可能描錯、被遮住、對位不準，或那一筆本來就和圖不同。` : '描到的地號要在清單裡有登記面積，才能換算比例。' }),
@@ -1716,12 +1890,12 @@ function renderTrace() {
     items.some(o => o.p.leak) ? h('p', { class: 'note', style: 'color:#b45309', text: `${items.filter(o => o.p.leak).map(o => o.p.no || '還沒填地號的那一筆').join('、')} 的地籍線有小缺口，只描到缺口為止。請確認形狀，不對就拖紅點修，或刪掉改用「自己點轉角」。` }) : '',
     why ? h('p', { class: 'note', style: 'color:#b91c1c', text: why }) : '',
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', disabled: s && !why ? null : true, onclick: () => {
-      syncTr(); const s = trScaleAll(); if (!s || SH.some(x => !x.T && x.parcels.length) || dupNos().size) return;
+      syncTr(); const s = trScaleAll(); if (!s || SH.some(x => !x.T && x.parcels.length) || dupNos().size || unnamed().length) return;
       snapSeams();   // 先把各張的共用邊貼齊（按下當下用清單最新的登記面積換算比例）
       const its = allTr(), from = [...new Set(its.map(o => o.sh))], M = trMergeShots(mergeItems(), from.length === 1 ? [from[0].W, from[0].H] : null), P = M.P, UI = M;   // 都來自同一張：在那張自己的像素上合併
       const U = M.poly, all = P.flat().concat(U), mx = Math.min(...all.map(q => q[0])), my = Math.max(...all.map(q => q[1]));
       const T = Q => { const R = Q.map(q => [Math.round((q[0] - mx) * s * 1e3) / 1e3, Math.round((my - q[1]) * s * 1e3) / 1e3]); return shoelace(R) < 0 ? R.reverse() : R; };
-      useGeo({ source: SH.length > 1 ? `地籍截圖描繪（${SH.length} 張）` : '地籍截圖描繪', parcels: its.map((o, k) => ({ no: o.p.no, poly: T(P[k]) })), site: T(U), outers: UI.parts, holes: UI.holes, simple: isSimple(T(U)), offset: null, scaled: true, mpp: s });
+      useGeo({ source: SH.length > 1 ? `地籍截圖描繪（${SH.length} 張）` : '地籍截圖描繪', parcels: its.map((o, k) => ({ no: o.p.no, poly: T(P[k]) })), site: T(U), outers: UI.parts, holes: UI.holes, simple: isSimple(T(U)), offset: null, scaled: true, mpp: s, ...(Object.keys(areasNow()).length ? { regs: areasNow() } : {}) });
     } }, items.length > 1 ? `用描好的 ${items.length} 筆合併成基地` : '用這一筆當基地'),
     items.length > 1 ? h('button', { type: 'button', disabled: s && !why ? null : true, title: '各筆的邊平行外推或內縮一點（通常是線寬、描在線內或線外造成的差），讓每筆描繪面積接近登記面積；差超過 8% 的不動（多半是描錯，請手動修）', onclick: () => {
       syncTr(); snapSeams(); const its = allTr().filter(o => o.sh.T).map(o => ({ p: o.p, poly: o.p.poly, T: o.sh.T, area: o.p.area, key: rowKey(o.p) }));
@@ -1786,6 +1960,7 @@ function checkCard() {
   // 判定
   const probs = [];
   if (!S.rows.some(r => r.no)) probs.push(['bad', '地籍清單是空的。']);
+  if (openAsks(S.rows).length) probs.push(['bad', `地籍清單還有 ${openAsks(S.rows).length} 項沒確認，請看清單裡的提醒。`]);
   dupRows().forEach(d => probs.push(['bad', `地籍清單裡 ${d} 重複了兩列，合計會多算。請刪掉一列。`]));
   rec.rows.filter(r => r.status === 'missing').forEach(r => probs.push(['bad', r.needSec ? `清單裡不同地段都有地號 ${r.no}：請在圖上那一塊的地號欄寫「${r.sec} ${r.no}」。` : `地號 ${r.no} 在圖上找不到（DXF 地號沒標到、截圖沒點到，或地號打錯）。`]));
   rec.rows.filter(r => r.status === 'bad').forEach(r => probs.push(['bad', `地號 ${r.no} 圖面和登記差 ${pct(r.diff)}。`]));
@@ -1837,6 +2012,7 @@ function outCard() {
 
 // ---------- 章節狀態 ----------
 function refresh() {
+  tellForm();
   const set = (id, ok, t) => { const e = document.getElementById(id + 'St'); if (e) { e.className = 'st ' + (ok === null ? 'note' : ok ? 's-ok' : 's-bad'); e.textContent = t; } };
   const n = S.rows.filter(r => r.no).length;
   set('rows', n ? true : null, n ? `${n} 筆` : '未填');
@@ -1845,7 +2021,7 @@ function refresh() {
   if (cur) { const bad = cur.rec.rows.some(r => r.status !== 'ok') || (cur.rec.regSum && overTol(cur.siteA / cur.rec.regSum - 1)) || blockers(cur).length > 0; set('chk', !bad, bad ? '有問題' : '全部對上'); }
   else set('chk', null, '');
 }
-window.__SP = { S, render, current, blockers, addShots, SH, get DX() { return DX; } };   // 給自動測試用
+window.__SP = { S, render, current, blockers, addShots, startRead, SH, get DX() { return DX; } };   // 給自動測試用
 render();
 })();
 </script>

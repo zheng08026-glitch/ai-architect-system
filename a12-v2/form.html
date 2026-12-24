@@ -539,6 +539,7 @@ function go(id, focusId) {
 }
 function goErr(e) { const id = stepOf(e); tried.add(id); go(id, e.target); }
 function next() {
+  if (held()) return;
   const id = state.step, n = STEPS[stepIx(id) + 1][0]; tried.add(id);
   if (id === 'confirm') {
     if (errsIn(allErrs().errs, 'confirm').length) { refresh(); document.getElementById('stepErrs').scrollIntoView({ block: 'nearest' }); return; }
@@ -569,7 +570,7 @@ function render() {
   const id = state.step, ix = stepIx(id);
   app.replaceChildren();
   document.getElementById('exampleBanner').hidden = !(state.isExample || state.fromExample);
-  document.getElementById('nav').replaceChildren(...STEPS.map(([k, t], i) => h('button', { type: 'button', id: 'nav-' + k, 'aria-current': k === id ? 'step' : null, onclick: () => go(k) }, h('span', { class: 'n', text: String(i + 1) }), t)));
+  document.getElementById('nav').replaceChildren(...STEPS.map(([k, t], i) => h('button', { type: 'button', id: 'nav-' + k, 'aria-current': k === id ? 'step' : null, onclick: () => { if (!held()) go(k); } }, h('span', { class: 'n', text: String(i + 1) }), t)));
   if (ix === 2 || ix === 3) app.append(siteBar());
   app.append(...{ pick: pickStep, confirm: confirmStep, rules: rulesStep, design: designStep, submit: submitStep }[id]());
   app.append(h('div', { class: 'foot' },
@@ -607,18 +608,28 @@ function pickStep() {
 }
 function siteMsg(t) { const m = document.getElementById('siteMsg') || document.getElementById('flash'); m.textContent = t; }
 function flash(t) { document.getElementById('flash').textContent = t; }
-let toolWin = null;
+let toolWin = null, panelOn = false, toolPending = false;   // panelOn：主機可以讀地籍截圖（上層 A12 告訴我們）；toolPending：剛上傳的截圖還沒用到基地
+function held() {   // 上傳了截圖卻沒按「用這個基地」：往下走會用到舊的基地，先問清楚
+  if (!(toolPending && pickMode === 'tool' && state.step === 'pick')) return false;
+  siteMsg('剛上傳的截圖還沒用到基地。請在下面處理完，按「用這個基地，下一步」；不用的話，再按一次「用地籍圖或截圖」把它收起來。');
+  document.getElementById('siteMsg').scrollIntoView({ block: 'center' }); return true;
+}
+const toTool = m => { const f = document.getElementById('toolFrame'); if (toolWin && f && f.contentWindow === toolWin) toolWin.postMessage(m, location.origin); };
 function toolFrame() {
-  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY });
+  toolPending = false;
+  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261224-panel' });
   const f = h('iframe', { class: 'tool', id: 'toolFrame', title: '基地與地籍', src: 'site-parcels.html?' + q });
   f.addEventListener('load', () => {   // 同網域：高度跟著內容，不要兩層捲軸
-    toolWin = f.contentWindow;
+    toolWin = f.contentWindow; toTool({ type: 'a12:panel-state', available: panelOn });
     try { const el = f.contentDocument.querySelector('.wrap'), fit = () => { f.style.height = Math.ceil(el.getBoundingClientRect().height) + 4 + 'px'; }; new ResizeObserver(fit).observe(el); fit(); } catch (e) { /* 用固定高度 */ }
   });
   return f;
 }
 window.addEventListener('message', ev => {
-  if (!toolWin || ev.source !== toolWin || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:base') return;
+  if (!toolWin || ev.source !== toolWin || ev.origin !== location.origin || !ev.data) return;
+  if (ev.data.type === 'a12:panel' && EMBED && panelOn) { window.parent.postMessage({ type: 'a12:panel', id: ev.data.id, files: ev.data.files }, location.origin); return; }   // 截圖讀字：交給上層送出（這裡沒有登入金鑰）
+  if (ev.data.type === 'a12:tool-pending') { toolPending = ev.data.on === true; return; }
+  if (ev.data.type !== 'a12:base') return;
   try { importBase(ev.data.json); } catch (e) { siteMsg('帶入失敗：' + e.message); document.getElementById('siteMsg').scrollIntoView({ block: 'center' }); }
 });
 function importBase(j) {   // 「基地與地籍」的結果：基地線、平移量、地籍表
@@ -942,6 +953,11 @@ document.getElementById('clearBtn').addEventListener('click', ev => {
 render();
 window.__autoplanForm = { buildSpec, stateFromSpec, siteJsonToForm, calcFar, get state() { return state; } };   // 驗證用（瀏覽器主控台），不影響頁面
 if (EMBED) {   // 上層頁面從「我的 A12 任務」帶回之前送出的資料
+  window.addEventListener('message', ev => {   // 截圖讀字的進度和結果：轉給「基地與地籍」
+    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data) return;
+    if (ev.data.type === 'a12:panel-state') panelOn = ev.data.available === true;
+    if (['a12:panel-state', 'a12:panel-progress', 'a12:panel-result'].includes(ev.data.type)) toTool(ev.data);
+  });
   window.addEventListener('message', ev => {
     if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:load') {
       if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.type === 'a12:map') { mapReady = ev.data.available === true; const w = document.getElementById('wayMap'); if (w) w.hidden = !mapReady; }

@@ -417,7 +417,7 @@ let siteEditorPromise = null;
 let a11EditorPromise = null;
 const A12_EDITORS = [
   {id: "A12_1", hostId: "a12Host", name: "A12-1", load: () => import('./a12/embedded.js?v=20261213-a12'), mounted: null},
-  {id: "A12_V2", hostId: "a12v2Host", name: "A12-v2", load: () => import('./a12-v2/embedded.js?v=20261222-v2'), mounted: null},
+  {id: "A12_V2", hostId: "a12v2Host", name: "A12-v2", load: () => import('./a12-v2/embedded.js?v=20261224-panel'), mounted: null},
 ];
 
 function renderA12Editor(system) {
@@ -1044,8 +1044,11 @@ function loadMemberCenterForSession() {
   return promise;
 }
 
+let a12Email = null;
 function updateAuthUi() {
   const email = getAuthEmail();
+  // The A12 form holds a member's site: a sign-out or another member closes it at once (a token refresh does not).
+  if (email !== a12Email) { a12Email = email; A12_EDITORS.forEach(version => version.mounted?.then(editor => editor?.refreshAccess())); }
   a2Plus?.refreshAccess(email);
   if (authButton) authButton.textContent = email ? "會員中心" : "登入";
   if (!email) setAdminVisible(false);
@@ -3711,7 +3714,7 @@ getSupabaseClient()?.auth.onAuthStateChange((event, session) => {
       localStorage.removeItem(AUTH_EMAIL_KEY);
     }
     // Login, logout and page load already updated the UI (and its message) for this session.
-    if (changed) updateAuthUi();
+    if (changed || getAuthEmail() !== a12Email) updateAuthUi();   // another tab may have stored the new member already
     void loadMemberCenterForSession();
     if (event === "SIGNED_IN" && authDialog?.open) authDialog.close();
   }, 0);
