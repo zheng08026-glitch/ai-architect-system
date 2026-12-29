@@ -503,7 +503,7 @@ function siteJsonToForm(j, oldParcels) {
   const gone = old.filter(o => !blank(o.number) && !taken.has(o) && !parcels.some(p => p.number === siteNo(o.number) && !blank(p.section) && secSame(o.section, p.section))).map(o => (o.section ? o.section + ' ' : '') + o.number);
   const info = [];
   if (kept0.length) info.push(`面積沿用你原本填的：${kept0.join('、')}`);
-  if (byShape.length) info.push(`地號 ${byShape.join('、')} 的面積是由縣市地籍圖形算出的，不是登記面積，請依土地登記謄本核對`);
+  if (byShape.length) info.push(`地號 ${byShape.join('、')} 的面積是由地籍圖形算出的，不是登記面積，請依土地登記謄本核對`);
   if (gone.length) info.push(`原本地籍表的 ${gone.join('、')} 不在這次選的基地裡，已拿掉`);
   const kept = parcels.filter(p => !blank(p.coverageRatio) || !blank(p.floorAreaRatio)).length;
   return { pts, siteM2, regM2, offset: off, parcels, source: `基地與地籍頁（${j.source || '未註明'}）` + (j.rescale && Math.abs(j.rescale - 1) > 1e-9 ? '，已依登記面積等比縮放' : ''), warn, info, kept };
@@ -611,7 +611,7 @@ function pickStep() {
     pickMode = pickMode === m ? '' : m; render();
   };
   const c = card('pick', '1', '選基地', '先決定是哪一塊地。擇一種方式，做完會帶你到下一步確認。',
-    h('div', { class: 'ways' }, way('wayMap', MAP_WAY, '在地圖上找到位置、點一下地號，面積和形狀直接帶進來。目前有臺北、桃園、新竹市、臺中、彰化。', () => set('map'), pickMode === 'map'),
+    h('div', { class: 'ways' }, way('wayMap', MAP_WAY, '在地圖上找到位置、點一下地號，面積和形狀直接帶進來。臺北、桃園、新竹市、臺中、彰化直接點；其他縣市先從國土測繪中心的網站帶回畫面再點。', () => set('map'), pickMode === 'map'),
       way('wayTool', ...toolWay(), () => set('tool'), pickMode === 'tool'),
       way('wayPaste', '貼上座標', '已經有基地各點的座標（公尺），直接貼上。', () => set('paste'), pickMode === 'paste'),
       way('wayFile', '開啟存檔', '之前下載的 site.json 或基地 JSON。', () => file.click())), file,
@@ -633,11 +633,11 @@ function held() {   // 上傳了截圖卻沒按「用這個基地」：往下走
 const toTool = m => { const f = document.getElementById('toolFrame'); if (toolWin && f && f.contentWindow === toolWin) toolWin.postMessage(m, location.origin); };
 function toolFrame() {
   toolPending = toolReading = false;
-  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261229-map', start: pickMode === 'map' ? 'map' : 'file' });
+  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261230-nlsc', start: pickMode === 'map' ? 'map' : 'file' });
   const f = h('iframe', { class: 'tool', id: 'toolFrame', title: '基地與地籍', src: 'site-parcels.html?' + q });
   f.addEventListener('load', () => {   // 同網域：高度跟著內容，不要兩層捲軸
     toolWin = f.contentWindow; toTool({ type: 'a12:panel-state', available: panelOn });
-    try { const el = f.contentDocument.querySelector('.wrap'), fit = () => { f.style.height = Math.ceil(el.getBoundingClientRect().bottom + f.contentWindow.scrollY) + 4 + 'px'; }; new ResizeObserver(fit).observe(el); fit(); if (pickMode === 'map') f.scrollIntoView({ block: 'start' }); } catch (e) { /* 用固定高度 */ }
+    try { f.contentDocument.documentElement.style.overflowY = 'hidden';   /* 高度跟著內容走，不要冒出第二條捲軸把地圖擠窄 */ const el = f.contentDocument.querySelector('.wrap'), fit = () => { f.style.height = Math.ceil(el.getBoundingClientRect().bottom + f.contentWindow.scrollY) + 4 + 'px'; }; new ResizeObserver(fit).observe(el); fit(); if (pickMode === 'map') f.scrollIntoView({ block: 'start' }); } catch (e) { /* 用固定高度 */ }
   });
   return f;
 }

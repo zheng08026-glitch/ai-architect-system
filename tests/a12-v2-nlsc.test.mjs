@@ -1,0 +1,117 @@
+// A12-v2 從國土測繪中心的網站帶回畫面: a picture of the map becomes parcels in the browser. Everything here is drawn by this file (made-up streets, lines and numbers), no network.
+// Run: node --test tests/a12-v2-nlsc.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const source = read('a12-v2/nlsc-shot.js'), page = read('a12-v2/site-parcels.html'), mapSource = read('a12-v2/parcel-map.js');
+const load = text => import('data:text/javascript;charset=utf-8,' + encodeURIComponent(text));
+const N = await load(source + '\nexport { GLYPH as TEST_GLYPH };'), P = await load(mapSource);
+const BW = 1792, BH = 1280, X0 = 520, Y0 = 380, CW = 760, CH = 480;   // base map, and the part of it that the window shows
+
+function base(seed = 7) {   // blocks of buildings, roads and dark door numbers
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, d = new Uint8ClampedArray(BW * BH * 4).fill(250);
+  const rect = (x, y, w, h, c) => { for (let j = Math.max(0, y); j < Math.min(BH, y + h); j++) for (let i = Math.max(0, x); i < Math.min(BW, x + w); i++) { const p = 4 * (j * BW + i); d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; } };
+  for (let k = 0; k < 900; k++) rect(rnd() * BW | 0, rnd() * BH | 0, 14 + rnd() * 60 | 0, 10 + rnd() * 40 | 0, [[233, 226, 233], [240, 240, 238], [214, 232, 200], [226, 229, 236]][rnd() * 4 | 0]);
+  for (let k = 0; k < 1500; k++) { const x = rnd() * BW | 0, y = rnd() * BH | 0; for (let m = 0; m < 9; m++) rect(x + (rnd() * 16 | 0), y + (rnd() * 9 | 0), rnd() < 0.5 ? 5 : 1, rnd() < 0.5 ? 5 : 1, [92, 92, 92]); }
+  for (let p = 3; p < d.length; p += 4) d[p] = 255; return { data: d, W: BW, H: BH };
+}
+const B = base(), A = 0.12, turn = ([x, y]) => [X0 + 90 + x * Math.cos(A) - y * Math.sin(A), Y0 + 50 + x * Math.sin(A) + y * Math.cos(A)];
+const XS = [0, 74, 150, 222, 301, 380, 452, 560], YS = [0, 58, 121, 180, 262], NOS = {}; for (let r = 0; r < 4; r++) for (let c = 0; c < 7; c++) NOS[`${r},${c}`] = c % 3 === 2 ? `${370 + 7 * r + c}-${r + 1}` : String(1370 + 7 * r + c);
+const LINES = [...YS.map(y => [[0, y], [560, y]]), ...XS.map(x => [[x, 0], [x, 262]]), [[-200, 121], [0, 121]]].map(l => l.map(turn));   // the last one runs out of the window: what touches the edge is not offered
+function overlay(lines = LINES, nos = Object.entries(NOS).map(([k, no]) => { const [r, c] = k.split(',').map(Number); return [no, ...turn([(XS[c] + XS[c + 1]) / 2, (YS[r] + YS[r + 1]) / 2])]; })) {   // how much magenta covers each base pixel
+  const a = new Float32Array(BW * BH);
+  for (const [p, q] of lines) { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L; for (let y = Math.max(0, Math.floor(Math.min(p[1], q[1]) - 2)); y <= Math.min(BH - 1, Math.max(p[1], q[1]) + 2); y++) for (let x = Math.max(0, Math.floor(Math.min(p[0], q[0]) - 2)); x <= Math.min(BW - 1, Math.max(p[0], q[0]) + 2); x++) { const dx = x + 0.5 - p[0], dy = y + 0.5 - p[1], t = dx * ux + dy * uy, e = Math.abs(dx * uy - dy * ux); if (t < -0.5 || t > L + 0.5) continue; a[y * BW + x] = Math.max(a[y * BW + x], Math.min(1, 1.1 - e)); } }
+  for (const [no, x, y] of nos) { const wide = [...no].reduce((s, ch) => s + (ch === '-' ? 3 : 5), 0); let at = Math.round((x - wide / 2) * 4) / 4; const top = Math.round(y) - 5;
+    for (const ch of no) { const g = N.TEST_GLYPH[ch === '-' ? 10 : Number(ch)], w = ch === '-' ? 12 : 20; for (let j = 0; j < 28; j++) for (let i = 0; i < w; i++) { const u = Math.floor(at + i / 4), v = top + 1 + (j >> 2); a[v * BW + u] = Math.min(1, a[v * BW + u] + parseInt(g[j * w + i], 16) / 240); } at += ch === '-' ? 3 : 5; } }
+  return a;
+}
+function shot(a, zoom = 1, src = B) {   // what the screen shows, at this screen scale
+  const d = new Uint8ClampedArray(BW * BH * 4); for (let i = 0; i < BW * BH; i++) for (let c = 0; c < 4; c++) d[4 * i + c] = c === 3 ? 255 : src.data[4 * i + c] * (1 - a[i]) + (c === 1 ? 0 : 255) * a[i];
+  const W = Math.round(CW * zoom), H = Math.round(CH * zoom), o = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = X0 + (x + 0.5) / zoom - 0.5, v = Y0 + (y + 0.5) / zoom - 0.5, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j; for (let c = 0; c < 4; c++) { const g = (e, f) => d[4 * ((j + f) * BW + i + e) + c]; o[4 * (y * W + x) + c] = (g(0, 0) * (1 - fu) + g(1, 0) * fu) * (1 - fv) + (g(0, 1) * (1 - fu) + g(1, 1) * fu) * fv; } }
+  return { data: o, W, H };
+}
+function half({ data, W, H }) {   // tab sharing and JPG keep the brightness of every pixel but the colour of every second one
+  const o = new Uint8ClampedArray(data.length), y = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b, w = W >> 1, h = H >> 1, cb = new Float32Array(w * h), cr = new Float32Array(w * h);
+  for (let j = 0; j < 2 * h; j++) for (let i = 0; i < 2 * w; i++) { const p = 4 * (j * W + i), l = y(data[p], data[p + 1], data[p + 2]), k = (j >> 1) * w + (i >> 1); cb[k] += (data[p + 2] - l) / 4; cr[k] += (data[p] - l) / 4; }
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const u = Math.max(0, Math.min(w - 1.001, (i + 0.5) / 2 - 0.5)), v = Math.max(0, Math.min(h - 1.001, (j + 0.5) / 2 - 0.5)), a = u | 0, b = v | 0, fu = u - a, fv = v - b, at = c => (c[b * w + a] * (1 - fu) + c[b * w + a + 1] * fu) * (1 - fv) + (c[(b + 1) * w + a] * (1 - fu) + c[(b + 1) * w + a + 1] * fu) * fv, p = 4 * (j * W + i), l = y(data[p], data[p + 1], data[p + 2]), r = l + at(cr), bl = l + at(cb); o[p] = r; o[p + 1] = (l - 0.2126 * r - 0.0722 * bl) / 0.7152; o[p + 2] = bl; o[p + 3] = 255; }
+  return { data: o, W, H };
+}
+const area = R => Math.abs(R.reduce((s, q, i) => { const w = R[(i + 1) % R.length]; return s + q[0] * w[1] - w[0] * q[1]; }, 0)) / 2;
+function parcels(cap, hint = 1, src = B) { const T = N.locate(cap, src, hint); assert.ok(T, 'the picture is found on the base map'); Object.assign(cap, N.clear(cap, src, T)); const C = N.cut(cap, T); return { T, soft: !!cap.m, list: C.parcels.map(p => ({ ...p, at: p.rings[0].map(q => [T.ox + q[0] * T.k, T.oy + q[1] * T.k]), read: () => C.read(p) })) }; }
+const cell = (list, r, c) => { const [x, y] = turn([(XS[c] + XS[c + 1]) / 2 + 9, (YS[r] + YS[r + 1]) / 2 + 9]); return list.filter(p => P.inRing(x, y, p.at)); };
+const full = overlay();
+
+for (const [name, make, hint, zoom, soft, least] of [['a screenshot at 100 %', () => shot(full), 1, 1, false, 18], ['a screenshot at 150 %, guessed as 100 %', () => shot(full, 1.5), 1, 1.5, false, 18], ['a shared tab (half the colour)', () => half(shot(full)), 1, 1, true, 9], ['a shared tab at 150 %', () => half(shot(full, 1.5)), 1.5, 1.5, true, 9]])
+  test(`${name}: every parcel in its place, neighbours share their corners, a number is right or blank`, () => {
+    const { T, list, soft: mended } = parcels(make(), hint); assert.equal(mended, soft);
+    assert.ok(Math.abs(T.k * zoom - 1) < 0.002, 'scale ' + T.k); assert.ok(Math.hypot(T.ox - X0, T.oy - Y0) < 0.5, `place ${T.ox},${T.oy}`);
+    let right = 0; const corners = new Map();
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 7; c++) {
+      const hit = cell(list, r, c); assert.equal(hit.length, 1, `parcel ${r},${c}`); const p = hit[0], want = (XS[c + 1] - XS[c]) * (YS[r + 1] - YS[r]); assert.ok(!p.open, `${r},${c} is complete`);
+      assert.ok(Math.abs(area(p.at) / want - 1) < 0.02, `${r},${c}: ${area(p.at).toFixed(0)} for ${want}`);
+      for (const q of [[XS[c], YS[r]], [XS[c + 1], YS[r]], [XS[c + 1], YS[r + 1]], [XS[c], YS[r + 1]]].map(turn)) assert.ok(Math.min(...p.at.map(v => Math.hypot(v[0] - q[0], v[1] - q[1]))) < 1.6, `a corner of ${r},${c}`);
+      for (const q of p.rings[0]) corners.set(q.join(), (corners.get(q.join()) || 0) + 1);
+      const { no } = p.read(); if (no) { assert.equal(no, NOS[`${r},${c}`]); right++; }
+    }
+    assert.ok(right >= least, `numbers read: ${right} of 28`); const shared = [...corners.values()].filter(n => n >= 3).length; assert.ok(shared >= 18, `the same corner, to the last digit, in the parcels around it: ${shared}`);   // a crossing is one corner of four parcels, or two corners of three
+    assert.equal(list.length, 28, 'nothing that touches the edge of the picture is offered');
+  });
+test('a line that is covered for a stretch: the parcels on both sides are marked incomplete, never offered as one', () => {
+  const cutLine = overlay(LINES.map((l, i) => i === 5 + 3 ? [turn([222, 0]), turn([222, 72])] : l).concat([[turn([222, 112]), turn([222, 262])]]), []), { list } = parcels(shot(cutLine), 1), hit = cell(list, 1, 2);
+  assert.equal(hit.length, 1); assert.ok(hit[0].open || area(hit[0].at) < 80 * 63 * 1.1, 'joined parcels carry the warning');
+});
+const under = (list, x, y) => { const q = turn([x, y]), hit = list.filter(p => P.inRing(...q, p.at)); assert.equal(hit.length, 1, `one parcel at ${x},${y}`); return hit[0]; };
+const fill = (img, x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) for (let k = 0; k < 3; k++) img.data[4 * (j * img.W + i) + k] = c[k]; };
+test('a boundary shorter than a number still separates two parcels', () => {
+  const { list } = parcels(shot(overlay(LINES.concat([[turn([166, 58]), turn([166, 121])], [turn([150, 90]), turn([166, 90])]])))), a = under(list, 158, 74), b = under(list, 158, 106);
+  assert.notEqual(a, b); assert.ok(Math.abs(area(a.at) - 16 * 32) < 60 && Math.abs(area(b.at) - 16 * 31) < 60, `${area(a.at)} ${area(b.at)}`);
+});
+test('a boundary under a door number: carried on when it ends at another boundary, otherwise a warning, never silently joined', () => {
+  const dark = (lines, x, y, w, h) => { const [u, v] = turn([x, y]).map(Math.round), src = { ...B, data: B.data.slice() }, a = overlay(lines, []); fill(src, u - (w >> 1), v - (h >> 1), w, h, [92, 92, 92]); for (let j = v - (h >> 1); j < v + h - (h >> 1); j++) for (let i = u - (w >> 1); i < u + w - (w >> 1); i++) a[j * BW + i] = 0; return parcels(shot(a, 1, src), 1, src).list; };
+  const one = dark(LINES.concat([[turn([186, 58]), turn([186, 121])], [turn([150, 90]), turn([186, 90])]]), 168, 90, 12, 14), up = under(one, 158, 70), low = under(one, 158, 112); assert.notEqual(up, low); assert.ok(!up.open && !low.open && Math.abs(area(up.at) / (36 * 32) - 1) < 0.05, area(up.at));
+  const two = dark(LINES, 222, 90, 17, 24), l = under(two, 200, 70), r = under(two, 250, 70); assert.ok(l !== r || l.open);
+});
+test('two maps pasted side by side: only the one that lies on the base map can be tapped', () => {
+  const cap = shot(full), other = shot(full, 1, base(11)); for (let j = 0; j < CH; j++) for (let i = 440; i < CW; i++) for (let k = 0; k < 3; k++) cap.data[4 * (j * CW + i) + k] = other.data[4 * (j * CW + i) + k];
+  const { list } = parcels(cap); for (const c of [0, 1, 2, 3]) assert.ok(!cell(list, 1, c)[0].open, `left ${c}`); for (const c of [5, 6]) for (const r of [0, 1, 2, 3]) { const hit = cell(list, r, c); assert.ok(!hit.length || hit[0].open, `right ${r},${c}`); }
+});
+test('a picture put together from two places: the parcel under the seam is not offered either', () => {
+  const cap = shot(full), other = shot(overlay(LINES.map(l => l.map(([x, y]) => [x + 20, y]))), 1, base(11)), seam = Math.round(turn([256, 90])[0]) - X0; for (let j = 0; j < CH; j++) for (let i = seam; i < CW; i++) for (let k = 0; k < 3; k++) cap.data[4 * (j * CW + i) + k] = other.data[4 * (j * CW + i) + k];
+  const { list } = parcels(cap); for (const r of [0, 1, 2, 3]) { const hit = cell(list, r, 3), want = 79 * (YS[r + 1] - YS[r]); assert.ok(!hit.length || hit[0].open || Math.abs(area(hit[0].at) / want - 1) < 0.02, `row ${r}`); }
+});
+test('a number with its first digit covered stays blank', () => {
+  const clear = parcels(shot(full)).list, k = [0, 1, 3, 4, 6].find(c => cell(clear, 0, c)[0].read().no.length === 4); assert.ok(k !== undefined);
+  const cap = shot(full), [x, y] = turn([(XS[k] + XS[k + 1]) / 2, (YS[0] + YS[1]) / 2]); fill(cap, Math.round(x - 11) - X0, Math.round(y) - 6 - Y0, 6, 13, [217, 48, 37]); assert.equal(cell(parcels(cap).list, 0, k)[0].read().no, '');
+});
+test('the numbers of two neighbours are not joined into one', () => {
+  const [x, y] = turn([222, 90]), { list } = parcels(shot(overlay(LINES, [['12', x - 7, y], ['34', x + 7, y]]))), l = under(list, 190, 75).read().no, r = under(list, 250, 75).read().no;
+  assert.ok(['', '12'].includes(l) && ['', '34'].includes(r), `${l} | ${r}`);
+  const near = parcels(shot(overlay(LINES, [['12', x - 3.5, y], ['34-5', x + 10.5, y]]))).list, n = [under(near, 190, 75).read().no, under(near, 250, 75).read().no]; assert.ok(['', '12'].includes(n[0]) && ['', '34-5'].includes(n[1]), n.join(' | '));
+});
+test('a parcel of 4 m by 4 m that touches no other line: the parcel around it carries a warning', () => {
+  const Q = [[498, 212], [514, 212], [514, 228], [498, 228]].map(turn), { list } = parcels(shot(overlay(LINES.concat(Q.map((q, i) => [q, Q[(i + 1) % 4]])), []))), out = under(list, 464, 190); assert.ok(out.open || out.rings.length === 2);
+});
+test('a parcel inside another one: its number is not given to the one around it, and the hole is kept', () => {
+  const Q = [[478, 200], [534, 200], [534, 244], [478, 244]].map(turn), { list } = parcels(shot(overlay(LINES.concat(Q.map((q, i) => [q, Q[(i + 1) % 4]])), [['1374', ...turn([506, 222])]]))), [ox, oy] = turn([464, 190]);
+  const out = list.find(p => P.inRing(ox, oy, p.at)), inn = list.filter(p => P.inRing(...turn([506, 236]), p.at)).sort((a, b) => area(a.at) - area(b.at))[0]; assert.ok(out && inn && out !== inn); assert.equal(out.rings.length, 2); assert.deepEqual([out.read().no, out.read().more], ['', false]); assert.equal(inn.read().no, '1374');
+});
+test('another place, or a picture without the map, is refused', () => {
+  const other = shot(full); other.data.reverse(); for (let p = 3; p < other.data.length; p += 4) other.data[p] = 255; assert.equal(N.locate(other, B, 1), null);
+  assert.equal(N.locate({ data: new Uint8ClampedArray(CW * CH * 4).fill(255), W: CW, H: CH }, B, 1), null);
+});
+test('the link opens the public site at this place, and nothing but the free base map is asked for', () => {
+  assert.equal(N.siteUrl(120.302, 22.625), 'https://maps.nlsc.gov.tw/go/120.302000/22.625000/19/EMAP/DMAPS');
+  const [x, y] = N.toWorld(120.302, 22.625), back = N.toLonLat(x, y); assert.ok(Math.hypot(back[0] - 120.302, back[1] - 22.625) < 1e-9);
+  assert.deepEqual([...source.matchAll(/https?:\/\/[^\s'"`$]+/g)].map(m => m[0]).sort(), ['https://maps.nlsc.gov.tw/go/', 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/']);
+  assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|sendBeacon/, 'the picture never leaves the browser'); assert.match(source, /finally \{ stream\.getTracks\(\)\.forEach\(t => t\.stop\(\)\); \}/, 'sharing stops after one picture');
+  assert.match(page, /window\.open\(shot\.siteUrl\(/);
+});
+test('the page: every county is either open data or brought back, and the picture way is offered in both', () => {
+  const all = [...Object.keys(P.COUNTIES), ...Object.keys(P.PLACES)]; assert.equal(all.length, 19); assert.equal(new Set(all).size, 19);
+  assert.ok(page.includes(`{ label: '從國土測繪中心帶回' }, ['${Object.keys(P.PLACES).join("', '")}'].map(opt)`)); for (const at of Object.values(P.PLACES)) assert.ok(at[0] > 120 && at[0] < 122 && at[1] > 22 && at[1] < 25.3);
+  assert.match(mapSource, /的地籍線要從國土測繪中心的網站帶回來/); assert.match(mapSource, /if \(p\.open\) return say\(/); assert.match(mapSource, /if \(r\.more\) return say\(/);
+  const raw = readFileSync(new URL('../a12-v2/site-parcels.html', import.meta.url), 'utf8'), crlf = raw.split('\r\n').length - 1; assert.ok(crlf === 0 || crlf === raw.split('\n').length - 1, 'one kind of line ending');
+});

@@ -33,7 +33,7 @@ test('every county: section, number and area; an area measured from the shape is
     assert.deepEqual([p.sec, p.no, p.areaKind, p.area], [sec, no, kind, kind === 'reg' ? 598.5 : 600], county);
     assert.equal(p.rings[0].length, 4, 'the closing point is dropped');
   }
-  assert.ok(page.includes(`['${Object.keys(M.COUNTIES).join("', '")}'].map(c => h('option'`), 'the list of counties on the page is the same');
+  assert.ok(page.includes(`['${Object.keys(M.COUNTIES).join("', '")}'].map(opt)`), 'the list of counties on the page is the same');
   for (const c of Object.values(M.COUNTIES)) { assert.match(c.url, /^https:\/\//); assert.ok(c.by, 'the source is named on the map'); }
 });
 test('a parcel without a number or without a shape is not offered; holes are taken off the area', () => {
@@ -125,7 +125,21 @@ test('the list on the map comes from the picked parcels, so number and outline c
   assert.equal(t.S.geo.site.length, 4); assert.deepEqual(t.current().rec.rows.map(r => r.status), ['ok', 'ok']);
   t.togglePick(lot('101', 0)); assert.deepEqual(t.S.rows.map(r => r.no), ['102']); assert.equal(t.S.geo.parcels.length, 1);
   t.togglePick(lot('102', 10)); assert.deepEqual([t.S.rows.length, t.S.geo], [0, null]);
-  assert.doesNotMatch(grab('mapRowsCard'), /'地號', (?:null|'num')/, 'the number is text, not a field');
+  assert.match(grab('mapRowsCard'), /h\('td', \{\}, p\.from \? inp\('地號', 'num'.*\) : p\.no\)/, 'the number is text; only one that was read from a picture can be corrected');
+});
+test('brought back from a picture: a number that was not read has to be typed, the same number twice is stopped, and the two kinds of map never mix', () => {
+  const brought = (key, no, x) => ({ ...lot(no, x, { areaKind: 'map' }), key, shot: true }), t = sheet();
+  t.togglePick(brought('n1', '101', 0)); t.togglePick(brought('n2', '', 10));
+  assert.deepEqual(t.S.picks.map(p => p.from), ['nlsc', 'nlsc']); assert.match(t.S.geo.source, /^國土測繪圖資服務雲畫面/); assert.equal(t.S.geo.site.length, 4);
+  assert.match(t.mapIssues().join(), /有 1 筆還沒填地號/); assert.match(t.MAPV.say, /地號看不清楚，請在下面的清單填/);
+  t.S.picks[1].no = '102'; t.syncMap(); assert.deepEqual(t.mapIssues(), []); assert.equal(t.current().rec.regSum, 600);
+  t.togglePick(lot('103', 20)); assert.equal(t.S.picks.length, 2, 'open data is about a metre away from this map'); assert.match(t.MAPV.say, /不能合在一起/);
+  const o = sheet(); o.togglePick(lot('103', 20)); o.togglePick(brought('n1', '101', 0)); assert.deepEqual(o.S.picks.map(p => p.no), ['103']);
+  const g = sheet(); g.togglePick(brought('n1', '101', 0)); g.togglePick(brought('n2', '102', 10.2)); assert.ok(g.S.geo.seam >= 0.2 && g.S.geo.outers === 2, 'two pictures: the member confirms the gap');
+});
+test('the number field takes 47-2, 47之2, 0047-0002 and nothing else', () => {
+  const set = new Function('p', 'v', `(${/inp\('地號', 'num', \(\) => p\.no, (v => \{.*?\}), '例 47-2'\)/.exec(grab('mapRowsCard'))[1]})(v); return p.no;`);
+  for (const [v, want] of [['47-2', '47-2'], ['47之2', '47-2'], ['0047-0002', '47-2'], ['47 地號', '47'], ['47-0', '47'], ['0', ''], ['abc', ''], ['12345', ''], ['', '']]) assert.equal(set({ no: 'x' }, v), want, v);
 });
 test('switching never mixes: list, site, scale and area kind of both sides come back unchanged', () => {
   const dxf = { source: 'DXF：a.dxf' }, rows = [{ sec: '甲段', no: '101', area: '98', zone: '住宅區' }], t = sheet({ mode: 'dxf', rows, geo: dxf, rescale: true });
@@ -156,7 +170,7 @@ test('leaving the map, or changing the county, cancels what is still being looke
   answer([lot('5', 0)]); await search; assert.equal(u.S.picks.length, 0);
   assert.match(grab('mapPane'), /sel\.addEventListener\('change', \(\) => \{ leaveMap\(\);[^\n]*render\(\);/, 'the old candidates disappear too');
   u.MAPV.wait = 1; assert.match(u.mapIssues()[0], /還在查詢/);
-  assert.match(source, /cancel: \(\) => \{ epoch\+\+; taps\.abort\(\);[^\n]*wait\(left = 0\)/);
+  assert.match(source, /const cancel = \(\) => \{ epoch\+\+; taps\.abort\(\);[^\n]*wait\(left = 0\)/); assert.match(source, /return \{ map, [^\n]*\bcancel, go:/);
 });
 test('search: one exact match is added, more than one is offered, none is never guessed', async () => {
   const run = async (found, text = '甲段 5') => { const t = sheet(); t.MAPV.mod.findParcel = async (c, q) => found.filter(p => p.sec.startsWith(q.sec)); await t.findOnMap(text); return [t.S.picks.length, t.MAPV.found.length, t.MAPV.look]; };
@@ -183,6 +197,58 @@ test('the form is told until this site was handed over; the site of the other si
 test('two sections of the same name in one county are two parcels', () => {
   const at = (code, x) => M.toParcel(feature({ SECNAME: '甲段', SECT: code, LANDNO8: '00470000', AREA: 600 }, box(x, 0, 20, 30)), '彰化縣').key;
   assert.notEqual(at('0001', 0), at('0002', 0)); assert.notEqual(at('0001', 0), at('0001', 500)); assert.equal(at('0001', 0), at('0001', 0));
+});
+// a stand-in for Leaflet and for the two public services: enough to load, bring a picture back and tap
+async function board(county, features = []) {
+  const g = globalThis, old = { window: g.window, HTMLElement: g.HTMLElement, fetch: g.fetch, DOMParser: g.DOMParser }, on = {}, said = [], picks = [], ats = [];
+  const LL = (a, b) => { const o = { s: Math.min(a[0], b[0]), n: Math.max(a[0], b[0]), w: Math.min(a[1], b[1]), e: Math.max(a[1], b[1]), getSouth: () => o.s, getNorth: () => o.n, getWest: () => o.w, getEast: () => o.e, getCenter: () => ({ lat: (o.s + o.n) / 2, lng: (o.w + o.e) / 2 }), pad: () => o, contains: q => { const [y, x] = Array.isArray(q) ? q : q.lat === undefined ? [q.s, q.w] : [q.lat, q.lng]; return y >= o.s && y <= o.n && x >= o.w && x <= o.e; } }; return o; };
+  const layer = () => ({ addTo() { return this; }, clearLayers() {}, addLayer() {}, remove() { layers.photo = null; } }), layers = { photo: null }; let mid = [22.62, 120.31];
+  const map = { on: (k, f) => { on[k] = f; }, getZoom: () => 19, getBounds: () => LL([mid[0] - .001, mid[1] - .001], [mid[0] + .001, mid[1] + .001]), getCenter: () => ({ lat: mid[0], lng: mid[1] }), setView: c => { mid = Array.isArray(c) ? c : [c.lat, c.lng]; }, fitBounds() {}, invalidateSize() {}, attributionControl: { setPrefix() {}, addAttribution() {}, removeAttribution() {} } };
+  g.HTMLElement = class { focus() {} }; g.DOMParser = class { parseFromString(t) { return { querySelector: k => ({ textContent: (JSON.parse(t)[k] || '') }) }; } };
+  g.window = { L: { map: () => map, tileLayer: layer, layerGroup: layer, featureGroup: layer, polygon: layer, marker: layer, divIcon: () => ({}), control: { layers: layer, scale: layer }, latLngBounds: LL, imageOverlay: () => (layers.photo = layer()) } };
+  const env = { county, hold: null }; g.fetch = async u => { if (/TownVillagePointQuery/.test(u)) { if (env.hold) await env.hold; return { ok: !!env.county, status: 503, text: async () => JSON.stringify({ ctyName: env.county, sectName: '乙段' }) }; } return { ok: true, json: async () => ({ features }) }; };
+  const m = await M.createMap({}, { picked: () => picks, toggle: p => { const i = picks.findIndex(x => x.key === p.key); if (i < 0) picks.push(p); else picks.splice(i, 1); }, say: t => said.push(t), start: [120.31, 22.62], at: c => ats.push(c) });
+  const wait = () => new Promise(r => setTimeout(r, 5)), tap = async (lat, lng) => { on.click({ latlng: { lat, lng } }); await wait(); };
+  const picture = (at = [22.62, 120.31], no = '12') => { const [x, y] = M.toTwd97(at[1], at[0]); return { url: 'x', bounds: [[at[1] - .0005, at[0] - .0005], [at[1] + .0005, at[0] + .0005]], parcels: [{ rings: [box(x - 5, y - 5, 10, 10)], drawn: 100, open: false, read: () => ({ no }) }] }; };
+  return { m, env, map, said, picks, ats, tap, wait, picture, photo: () => layers.photo, move: async at => { mid = at; on.moveend(); await new Promise(r => setTimeout(r, 400)); }, end: () => Object.assign(g, old) };
+}
+test('where the finger lands decides which map answers, not where the middle of the map is', async () => {
+  const lot2 = (lat, lng) => { const [x, y] = M.toTwd97(lng, lat); return feature({ SECNAME: '甲段', SECT: '0001', LANDNO8: '00770000', AREA: 100 }, box(x - 5, y - 5, 10, 10)); };
+  const b = await board('彰化縣', [lot2(24.0800, 120.5400), lot2(24.0810, 120.5400)]);
+  try {
+    await b.move([24.08, 120.54]); assert.equal(await b.m.setShot(b.picture([24.08, 120.54])), '彰化縣');
+    await b.tap(24.08, 120.54); assert.equal(b.picks[0].shot, true); assert.deepEqual([b.picks[0].no, b.picks[0].sec, b.picks[0].areaKind], ['12', '乙段', 'map']); b.picks.length = 0;
+    await b.tap(24.0803, 120.54); assert.equal(b.picks.length, 0, 'inside the picture, but no whole parcel there'); assert.match(b.said.at(-1), /沒有整筆在帶回的畫面裡/);
+    await b.move([24.0806, 120.54]); await b.tap(24.08, 120.54); assert.equal(b.picks[0].shot, true, 'the middle left the picture, the finger is still on it');
+  } finally { b.end(); }
+});
+test('an outlying island, or a county nobody can name, is refused before the map changes', async () => {
+  const b = await board('澎湖縣'); try {
+    await assert.rejects(b.m.setShot(b.picture()), /island/); assert.equal(b.photo(), null); b.env.county = ''; await assert.rejects(b.m.setShot(b.picture()), /where/); assert.equal(b.photo(), null);
+    b.env.county = '高雄市'; assert.equal(await b.m.setShot(b.picture()), '高雄市'); assert.ok(b.photo()); b.env.county = '澎湖縣'; await assert.rejects(b.m.setShot(b.picture()), /island/); assert.ok(b.photo(), 'the picture that was there stays');
+  } finally { b.end(); }
+  assert.match(page, /island: '[^']*離島/); assert.match(page, /where: '/);
+});
+test('a picture across a county border: each parcel gets the county it lies in; the county of the picture is never guessed from a box', async () => {
+  const b = await board('臺北市'); try {
+    await b.move([25.01, 121.515]); assert.equal(await b.m.setShot(b.picture([25.01, 121.515])), '臺北市'); b.env.county = '新北市'; await b.tap(25.01, 121.515); assert.deepEqual([b.picks[0].county, b.picks[0].sec], ['新北市', '乙段']);
+    b.env.county = ''; assert.deepEqual(M.boxCounties(121.515, 25.01), ['臺北市']); await assert.rejects(b.m.setShot(b.picture([25.01, 121.515])), /where/);
+  } finally { b.end(); }
+});
+test('taking the picture away also drops the tap that is still being looked up', async () => {
+  const b = await board('高雄市'); try {
+    await b.move([22.62, 120.31]); await b.m.setShot(b.picture()); let go; b.env.hold = new Promise(r => { go = r; }); await b.tap(22.62, 120.31); b.env.hold = null; const p = b.m.setShot(null); go(); await p; await b.wait(); assert.equal(b.picks.length, 0);
+  } finally { b.end(); }
+});
+test('a county service that never finishes gives up by itself', async () => {
+  const old = globalThis.fetch, dom = globalThis.DOMParser; globalThis.DOMParser = class { parseFromString() {} }; globalThis.fetch = async (u, { signal }) => ({ ok: true, text: () => new Promise((ok, no) => signal.addEventListener('abort', () => no(new Error('stopped')))) });
+  try { await assert.rejects(M.countyAt(120.31, 22.62, undefined, 30), /stopped/); } finally { globalThis.fetch = old; globalThis.DOMParser = dom; }
+});
+test('a picture that arrives after the member moved on is dropped', async () => {
+  const b = await board('高雄市'); try {
+    let go, live = true; b.env.hold = new Promise(r => { go = r; }); const p = b.m.setShot(b.picture(), () => live); live = false; go(); assert.equal(await p, ''); assert.equal(b.photo(), null);
+  } finally { b.end(); }
+  assert.match(page, /map\.setShot\(got, \(\) => S\.mode === 'map' && my === MAPV\.seq\); if \(!c\) return;/); assert.match(page, /sel\.addEventListener\('change', \(\) => \{ leaveMap\(\);/); assert.match(grab('leaveMap'), /MAPV\.seq\+\+/);
 });
 test('areas measured from the shape are not listed as registered in the CSV', () => {
   const rec = { rows: [{ sec: '甲段', no: '1', reg: 300, areaKind: 'map', drawn: 300, diff: 0, zone: '', status: 'ok' }], extra: [], regSum: 300, drawnSum: 300, diff: 0 };
@@ -214,7 +280,7 @@ test('the map card and the upload card share one page: work in progress survives
 });
 test('wiring: the first card opens the map, areas from the shape are flagged, and the public pages do not name hosts', () => {
   assert.match(form, /way\('wayMap', MAP_WAY,[^\n]*pickMode === 'map'\)/); assert.match(form, /start: pickMode === 'map' \? 'map' : 'file'/); assert.doesNotMatch(form, /mapReady/);
-  assert.match(form, /面積是由縣市地籍圖形算出的，不是登記面積/); assert.match(page, /面積由地籍圖形算出，不是登記面積/);
+  assert.match(form, /面積是由地籍圖形算出的，不是登記面積/); assert.match(page, /面積由地籍圖形算出，不是登記面積/);
   assert.match(source, /preventScroll: true/);
   assert.match(page, /@media \(max-width: 480px\) \{ \.seg \{ display: grid;/); assert.match(form, /iframe\.tool \{ scroll-margin-top[^]*?@media \(max-width: 480px\) \{[^\n]*iframe\.tool \{ width: calc\(100% \+ 20px\)/);   // on a phone the map keeps most of the width
   const v = /import\('\.\/parcel-map\.js\?v=([^']+)'\)/.exec(page)[1]; assert.match(form, new RegExp(`v: '${v}'`)); assert.match(read('app.js'), new RegExp(v));

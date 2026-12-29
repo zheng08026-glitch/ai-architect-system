@@ -69,7 +69,7 @@ export function toParcel(f, county) {   // 沒有地號或沒有圖形的不收
     rings, drawn, area: Math.round((reg || drawn) * 100) / 100, areaKind: reg ? 'reg' : 'map' };
 }
 export function parseQuery(text) {   // 「25.03, 121.56」「E 306964 N 2770049」、Google 地圖連結 → 位置；「東明段 472」→ 地段地號
-  const s = clean(text).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐—–]/g, '-').replace(/，/g, ',');
+  const s = clean(text).replace(/WGS84|TWD97/gi, '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐—–]/g, '-').replace(/，/g, ',');
   const url = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(s) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(s) || /[?&](?:q|ll|query)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i.exec(s);
   const num = url ? [Number(url[1]), Number(url[2])] : /[段路街]/.test(s) || /^https?:/i.test(s) ? [] : (s.match(/\d+(?:\.\d+)?/g) || []).map(Number);
   if (num.length === 2) {
@@ -91,6 +91,9 @@ export function whereFor(cfg, q, types) {   // 欄位可能是文字或數字，
   const no = cfg.no8 ? (isText(cfg.no8) ? `${cfg.no8}='${no8}'` : `${cfg.no8}=${Number(no8)}`) : cfg.mother ? `${eq(cfg.mother, q.mother, 4)} AND ${q.child ? eq(cfg.child, q.child, 4) : isText(cfg.child) ? `(${cfg.child} IS NULL OR ${cfg.child} IN ('','0','0000'))` : `(${cfg.child} IS NULL OR ${cfg.child}=0)`}` : '';
   return cfg.numberOnly ? no : no && `${cfg.sec} LIKE '${esc(q.sec)}%' AND ${no}`;
 }
+
+// 沒有公開地籍圖的縣市：從國土測繪中心的網站帶回畫面（nlsc-shot.js）。離島用另一種坐標分帶，還不能帶回
+export const PLACES = { 新北市: [121.4657, 25.0120], 基隆市: [121.7445, 25.1316], 新竹縣: [121.0129, 24.8268], 苗栗縣: [120.8209, 24.5649], 南投縣: [120.6906, 23.9026], 雲林縣: [120.5268, 23.6992], 嘉義市: [120.4527, 23.4813], 嘉義縣: [120.2929, 23.4589], 臺南市: [120.1851, 22.9922], 高雄市: [120.3120, 22.6206], 屏東縣: [120.4880, 22.6830], 宜蘭縣: [121.7531, 24.7307], 花蓮縣: [121.6199, 23.9912], 臺東縣: [121.1509, 22.7554] };
 
 // ---------- 查詢 ----------
 async function getJson(url, params, signal) {
@@ -127,11 +130,14 @@ export async function zoneAt(county, e, n, signal) {   // 都市計畫使用分�
   const names = [...new Set((d.features || []).map(f => ZONE_NAME.map(k => clean((f.attributes || {})[k])).find(Boolean)).filter(Boolean))];
   return names.length === 1 ? names[0] : '';
 }
-export async function countyAt(lon, lat, signal) {   // 國土測繪中心免申請的點位查詢
-  const r = await fetch(`https://api.nlsc.gov.tw/other/TownVillagePointQuery/${lon.toFixed(6)}/${lat.toFixed(6)}/4326`, { signal, credentials: 'omit' });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const x = new DOMParser().parseFromString(await r.text(), 'application/xml'), g = k => clean((x.querySelector(k) || {}).textContent);
-  return { county: g('ctyName').replace(/^台/, '臺'), town: g('townName'), section: g('sectName') };
+export async function countyAt(lon, lat, signal, ms = 10000) {   // 國土測繪中心免申請的點位查詢
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms), off = () => stop.abort(); if (signal) { if (signal.aborted) stop.abort(); else signal.addEventListener('abort', off, { once: true }); }
+  try {
+    const r = await fetch(`https://api.nlsc.gov.tw/other/TownVillagePointQuery/${lon.toFixed(6)}/${lat.toFixed(6)}/4326`, { signal: stop.signal, credentials: 'omit' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const x = new DOMParser().parseFromString(await r.text(), 'application/xml'), g = k => clean((x.querySelector(k) || {}).textContent);
+    return { county: g('ctyName').replace(/^台/, '臺'), town: g('townName'), section: g('sectName') };
+  } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', off); }
 }
 export const boxCounties = (lon, lat) => Object.keys(COUNTIES).filter(k => { const b = COUNTIES[k].box; return lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3]; });
 
@@ -146,8 +152,8 @@ function leaflet() {
     document.head.append(css, s);
   }));
 }
-// box：放地圖的元素。picked()：目前選的各筆；toggle(p)：點到一筆；say(文字, 樣式)；wait(n)：還有幾下點擊在查
-export async function createMap(box, { picked, toggle, say, start, wait = () => {} }) {
+// box：放地圖的元素。picked()：目前選的各筆；toggle(p)：點到一筆；say(文字, 樣式)；wait(n)：還有幾下點擊在查；at(縣市, 有沒有公開地籍圖)：地圖移到哪裡
+export async function createMap(box, { picked, toggle, say, start, wait = () => {}, at = () => {} }) {
   const L = await leaflet();
   box.focus = () => HTMLElement.prototype.focus.call(box, { preventScroll: true });   // Leaflet 點下去會先取得焦點：在內嵌頁裡會讓整頁跳動，第二下就點歪
   const map = L.map(box, { maxZoom: 21, preferCanvas: true, zoomControl: true });
@@ -161,24 +167,26 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
   function redraw() {   // 選到的：基地紅
     gPick.clearLayers(); const ps = picked(), keys = new Set(ps.map(p => p.key));
     for (const p of ps) { gPick.addLayer(L.polygon(p.rings.map(ll), { color: '#b3261e', weight: 3, fillColor: '#b3261e', fillOpacity: .22, interactive: false })); gPick.addLayer(label(p, true)); }
-    gNo.clearLayers(); if (map.getZoom() >= 19) for (const p of seen) if (!keys.has(p.key) && p.drawn > (map.getZoom() >= 20 ? 12 : 45)) gNo.addLayer(label(p));
+    gNo.clearLayers(); if (map.getZoom() >= 19 && seen.length && !seen[0].shot) for (const p of seen) if (!keys.has(p.key) && p.drawn > (map.getZoom() >= 20 ? 12 : 45)) gNo.addLayer(label(p));
   }
-  function lines() { gLines.clearLayers(); for (const p of seen) gLines.addLayer(L.polygon(p.rings.map(ll), { color: '#2f6690', weight: 1.2, fill: false, interactive: false })); redraw(); }
+  function lines() { gLines.clearLayers(); for (const p of seen) if (!p.open) gLines.addLayer(L.polygon(p.rings.map(ll), { color: '#2f6690', weight: 1.2, fill: false, interactive: false })); redraw(); }
   function cite(county) { const c = COUNTIES[county]; if (credit) map.attributionControl.removeAttribution(credit); credit = c ? `地籍圖：${c.by}` : ''; if (credit) map.attributionControl.addAttribution(credit); }
   async function place(lon, lat, signal) {   // 目前在哪個縣市；國土測繪中心沒回應時，只有一個可能的縣市才用
     try { const r = await countyAt(lon, lat, signal); if (r.county) return r.county; } catch (e) { if (signal && signal.aborted) throw e; }
     const c = boxCounties(lon, lat); return c.length === 1 ? c[0] : '';
   }
-  const none = c => `${c || '這個位置'}沒有公開的地籍圖可以點，請改用「地籍截圖描繪」。可以點的縣市：${Object.keys(COUNTIES).join('、')}。`;
+  const none = c => PLACES[c] ? `${c}的地籍線要從國土測繪中心的網站帶回來：先按「① 開地籍圖」，再按「② 帶回畫面」。` : `${c || '這個位置'}還不能在地圖上點，請改用「地籍截圖描繪」。`;
+  let shot = null, photo = null;   // shot：從國土測繪中心帶回來的畫面，蓋到的範圍用它的地籍線
   async function load() {
     const b = map.getBounds(), c = map.getCenter();
     if (map.getZoom() < LINES_ZOOM) { if (stop) stop.abort(); seen = []; area = null; lines(); say('再放大一點，就會出現地籍線和地號。'); return; }
+    if (shot && shot.area.contains(c)) { if (stop) stop.abort(); if (seen === shot.parcels) { redraw(); return; } seen = shot.parcels; area = null; lines(); say('點一下地號就加入基地；再點一次移除。'); return; }
     if (area && area.contains(b)) { redraw(); return; }
     if (stop) stop.abort(); const my = stop = new AbortController();
     say('地籍線載入中…');
     try {
       where = await place(c.lng, c.lat, my.signal); if (my.signal.aborted) return;
-      cite(where);
+      cite(where); at(where, !!COUNTIES[where]);
       if (!COUNTIES[where]) { seen = []; area = null; lines(); say(none(where), 'warn'); return; }
       const p = b.pad(.15), r = await parcelsIn(where, [p.getWest(), p.getSouth(), p.getEast(), p.getNorth()], my.signal); if (my.signal.aborted) return;
       seen = r.parcels; area = r.cut ? null : p; lines();
@@ -189,7 +197,12 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
   async function tap(lng, lat, my, signal) {
     const dead = () => my !== epoch, [e, n] = toTwd97(lng, lat);
     try {
-      const mine = picked().find(x => inParcel(e, n, x)); let p = mine || seen.find(x => inParcel(e, n, x));
+      const onShot = !!shot && shot.area.contains([lat, lng]), mine = picked().find(x => inParcel(e, n, x)); let p = mine || (onShot ? shot.parcels : seen.filter(x => !x.shot)).find(x => inParcel(e, n, x));   // 看按在哪裡決定用哪一份，不看畫面中心
+      if (!mine && p && p.shot) {   // 帶回來的畫面：這時候才讀地號
+        if (p.open) return say('這一筆的地籍線在畫面上不完整（被視窗、標記或文字蓋住）。請在國土測繪中心的網站把地圖移開一點再帶回一次，或改用截圖貼上（Ctrl+V），線會比較清楚。', 'warn');
+        const r = p.read(); if (r.more) return say('這一塊裡面看到兩個地號，中間的線可能被文字蓋住。請在國土測繪中心的網站把地圖移動一下再帶回一次，或改用截圖貼上（Ctrl+V）。', 'warn'); p.no = r.no;
+      }
+      if (!p && onShot) return say('這一筆沒有整筆在帶回的畫面裡。請在國土測繪中心的網站把整筆移到畫面中間，再帶回一次。', 'warn');
       if (!p) {
         say('查詢中…'); const c = await place(lng, lat, signal); if (dead()) return;
         if (!COUNTIES[c]) return say(none(c), 'warn');
@@ -197,7 +210,7 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
         if (!p) return say('這個位置沒有地號（可能是道路或未登記的地）。');
       }
       if (!p.sec && !picked().some(x => x.key === p.key)) {   // 桃園的地籍圖只有段的代碼：加入前先向國土測繪中心查段名；查不到就由會員在清單自己填
-        say('查詢中…'); try { const r = await countyAt(lng, lat, signal); if (r.county === p.county) p.sec = r.section; } catch (x) { /* 留空 */ }
+        say('查詢中…'); try { const r = await countyAt(lng, lat, signal); if (p.shot && (COUNTIES[r.county] || PLACES[r.county])) p.county = r.county; if (r.county === p.county) p.sec = r.section; } catch (x) { /* 留空 */ }
         if (dead()) return;
       }
       if (!mine && picked().some(x => x.key === p.key)) return;   // 查詢期間已經用搜尋加入同一筆：不要又把它拿掉
@@ -211,5 +224,19 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
   function fit(ps) { const g = L.latLngBounds(ps.flatMap(p => ll(p.rings[0]))); map.fitBounds(g, { maxZoom: 19, padding: [60, 60] }); }
   if (picked().length) fit(picked()); else map.setView([start[1], start[0]], LINES_ZOOM);
   redraw();
-  return { map, redraw, fit, cancel: () => { epoch++; taps.abort(); taps = new AbortController(); turn = Promise.resolve(); if (left) wait(left = 0); }, go: (lon, lat) => map.setView([lat, lon], 19), resize: () => map.invalidateSize() };
+  const cancel = () => { epoch++; taps.abort(); taps = new AbortController(); turn = Promise.resolve(); if (left) wait(left = 0); };   // 還在查的點擊作廢
+  async function setShot(s, live = () => true) {   // s：nlsc-shot.js 的 take()；live：會員還在等這張圖。先問清楚縣市才動地圖。回傳縣市
+    let county = '', box2 = null;
+    if (s) {
+      const [[w, south], [e, n]] = s.bounds; box2 = L.latLngBounds([south, w], [n, e]); try { ({ county } = await countyAt(box2.getCenter().lng, box2.getCenter().lat)); } catch (x) { county = ''; } if (!live()) return '';   // 查不到就不收，不用範圍去猜
+      if (!COUNTIES[county] && !PLACES[county]) throw new Error(county ? 'island' : 'where');
+    }
+    cancel(); if (photo) { photo.remove(); photo = null; } shot = null; area = null; seen = [];
+    if (s) {
+      for (const p of s.parcels) { const c = labelPoint(p); Object.assign(p, { shot: true, county, town: '', sec: '', no: '', area: p.drawn, areaKind: 'map', key: `n${Math.round(c[0])}_${Math.round(c[1])}` }); }
+      shot = { parcels: s.parcels, area: box2 }; photo = L.imageOverlay(s.url, box2, { interactive: false, attribution: '地籍圖：內政部國土測繪中心' }).addTo(map); if (!box2.contains(map.getCenter()) || map.getZoom() < LINES_ZOOM) map.setView(box2.getCenter(), 19); await load(); return county;
+    }
+    await load(); return '';
+  }
+  return { map, redraw, fit, setShot, center: () => { const c = map.getCenter(); return [c.lng, c.lat]; }, cancel, go: (lon, lat) => map.setView([lat, lon], 19), resize: () => map.invalidateSize() };
 }
