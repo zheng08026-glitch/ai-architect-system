@@ -65,7 +65,8 @@
 .a12-row-status.is-failed { color: var(--amber, #ffd27a); }
 .a12-row .a12-secondary { padding: 6px 10px; font-size: 13px; }
 @container (max-width: 640px) {
-  .a12-work { padding: 12px; }
+  .a12-work { padding: 8px; }
+  .a12-panel.a12-input { padding: 10px 6px; }
   .a12-actions { grid-template-columns: 1fr; }
   .a12-row { grid-template-columns: 1fr auto auto; }
   .a12-row-time, .a12-row-name { grid-column: 1 / -1; }

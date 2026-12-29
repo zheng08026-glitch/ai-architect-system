@@ -45,5 +45,5 @@ test('a job without preview skips the preview fetch and its download button', ()
 
 test('the new module version is loaded', () => {
   assert.match(read('app.js'), /import\('\.\/a11\/embedded\.js\?v=20261221-scale'\)/);
-  assert.match(read('index.html'), /\.\/app\.js\?v=a11scale-20261221"/);
+  assert.match(read('index.html'), /\.\/app\.js\?v=[\w-]*20\d{6}"/);   // 之後別的更新會換掉這個版本字串，只要有版本就好
 });

@@ -189,9 +189,17 @@ test('a registered area that changes after merging asks for a new merge', () => 
   const f = new Function('S', ['halfNo', 'normNo', 'secEq', 'carried', 'rowLabel', 'areasNow', 'areaMoved'].map(grab).join('\n') + '\nreturn areaMoved;')(S);
   assert.deepEqual(f({ g: { regs: { 1: 100, 2: 80 } } }), ['1']); assert.deepEqual(f({ g: { regs: { 1: 0, 2: 80 } } }), []); assert.deepEqual(f({ g: {} }), []);
 });
+test('the first page says that screenshots are read, but only when the host offers it', () => {
+  const form = read('a12-v2/form.html'), src = form.slice(form.indexOf('const toolWay = '), form.indexOf('function pickStep()'));
+  const way = on => new Function('panelOn', src + '\nreturn toolWay();')(on);
+  assert.match(way(true)[0], /上傳地籍截圖/); assert.match(way(true)[1], /自動填地號和面積/); assert.match(way(true)[1], /DXF/);
+  assert.deepEqual(way(false), ['用地籍圖或截圖', '上傳 DXF 或地籍截圖，自動圈出各筆地號，並核對登記面積。']);
+  assert.match(form, /way\('wayTool', \.\.\.toolWay\(\), /);
+  assert.match(form, /getElementById\('wayTool'\); if \(w\) \[w\.querySelector\('b'\)\.textContent, w\.querySelector\('span'\)\.textContent\] = toolWay\(\);/);   // the answer comes after the page is drawn
+});
 test('the outer steps wait too: pictures that were sent but not used never leave with the old site', () => {
   assert.match(form, /onclick: \(\) => \{ if \(!held\(\)\) go\(k\); \}/); assert.match(form, /function next\(\) \{\n {2}if \(held\(\)\) return;/);
-  assert.match(form, /function toolFrame\(\) \{\n {2}toolPending = false;/);
+  assert.match(form, /function toolFrame\(\) \{\n {2}toolPending = toolReading = false;/);
 });
 test('a sign-out or another member closes both A12 forms at once; a token refresh leaves them alone', () => {
   assert.match(read('app.js'), /if \(changed \|\| getAuthEmail\(\) !== a12Email\) updateAuthUi\(\);/);   // also when another tab stored the new member first

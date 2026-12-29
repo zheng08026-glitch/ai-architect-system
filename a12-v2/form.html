@@ -109,7 +109,8 @@ nav.steps button.ok:not([aria-current=step]) .n { background: var(--ok); color: 
 .way { text-align: left; display: grid; gap: 4px; align-content: start; padding: 14px; border-radius: 10px; } .way b { font-weight: 700; } .way span { color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .way:hover, .way[aria-pressed=true] { border-color: var(--road); } .way[aria-pressed=true] { box-shadow: 0 0 0 1px var(--road); }
 #flash:empty, #siteMsg:empty { display: none; } #siteFacts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pane { margin-top: 14px; } iframe.tool { display: block; width: 100%; min-height: 520px; margin-top: 14px; border: 0; border-top: 1px solid var(--line); }
+.pane { margin-top: 14px; } iframe.tool { scroll-margin-top: 64px; display: block; width: 100%; min-height: 520px; margin-top: 14px; border: 0; border-top: 1px solid var(--line); }
+@media (max-width: 480px) { .wrap { padding-left: 6px; padding-right: 6px; } section.card { padding: 12px 10px; } iframe.tool { width: calc(100% + 20px); margin-left: -10px; margin-right: -10px; } }   /* 手機：留白要少，地圖才夠寬 */
 .sub-h { font-size: 1rem; margin: 16px 0 0; }
 .sitebar { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 10px; }
 .sitebar .mini { flex: none; width: 92px; } .sitebar .mini svg { display: block; width: 100%; height: auto; } .sitebar .facts { flex: 1; margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); } .sitebar button { flex: none; }
@@ -479,14 +480,16 @@ function siteJsonToForm(j, oldParcels) {
   const taken = new Set();
   const rows = (j.parcels || []).filter(p => p && !blank(p.number));
   if (!rows.length) throw new Error('JSON 裡沒有地號');
-  let sec = '';
+  let sec = ''; const byShape = [], kept0 = [];
   const parcels = rows.map(p => {
     if (!blank(p.section)) sec = String(p.section).trim();
     const no = siteNo(p.number), same = old.filter(o => !taken.has(o) && siteNo(o.number) === no);
     let keep = sec ? same.find(o => !blank(o.section) && secSame(o.section, sec)) : null;   // 先找地段相同的
     if (!keep) { const loose = same.filter(o => blank(o.section) || !sec); if (loose.length === 1 && old.filter(o => siteNo(o.number) === no).length === 1) keep = loose[0]; }   // 缺地段時只有唯一候選才沿用
     keep = keep || {}; if (keep.number !== undefined) taken.add(keep);
-    const d = Object.assign({}, keep, { number: no, areaM2: blank(p.areaM2) ? '' : String(p.areaM2) });
+    const mine = p.areaKind === 'map' && Number(keep.areaM2) > 0 && Math.abs(Number(keep.areaM2) - Number(p.areaM2)) > 0.005;   // 地籍圖形算的面積不蓋掉已經填好的
+    if (mine) kept0.push(`${no}（${keep.areaM2} m²，地籍圖形是 ${p.areaM2} m²）`); else if (p.areaKind === 'map') byShape.push(no);
+    const d = Object.assign({}, keep, { number: no, areaM2: mine ? String(keep.areaM2) : blank(p.areaM2) ? '' : String(p.areaM2) });
     if (sec) d.section = sec;
     if (!blank(p.zone)) d.zone = String(p.zone).trim();
     return d;
@@ -499,7 +502,9 @@ function siteJsonToForm(j, oldParcels) {
   if (regM2 > 0 && Math.abs(siteM2 / regM2 - 1) > 0.03 + 1e-9) warn.push(`基地面積 ${siteM2.toFixed(2)} m² 和登記合計 ${regM2.toFixed(2)} m² 差超過 3%`);
   const gone = old.filter(o => !blank(o.number) && !taken.has(o) && !parcels.some(p => p.number === siteNo(o.number) && !blank(p.section) && secSame(o.section, p.section))).map(o => (o.section ? o.section + ' ' : '') + o.number);
   const info = [];
-  if (gone.length) info.push(`原本地籍表的 ${gone.join('、')} 不在 JSON 裡，已拿掉`);
+  if (kept0.length) info.push(`面積沿用你原本填的：${kept0.join('、')}`);
+  if (byShape.length) info.push(`地號 ${byShape.join('、')} 的面積是由縣市地籍圖形算出的，不是登記面積，請依土地登記謄本核對`);
+  if (gone.length) info.push(`原本地籍表的 ${gone.join('、')} 不在這次選的基地裡，已拿掉`);
   const kept = parcels.filter(p => !blank(p.coverageRatio) || !blank(p.floorAreaRatio)).length;
   return { pts, siteM2, regM2, offset: off, parcels, source: `基地與地籍頁（${j.source || '未註明'}）` + (j.rescale && Math.abs(j.rescale - 1) > 1e-9 ? '，已依登記面積等比縮放' : ''), warn, info, kept };
 }
@@ -512,7 +517,7 @@ const SITE_COLS = ['section', 'number', 'areaM2'];   // 地籍表裡屬於「基
 const EDGE_FIELDS = ['basement.orientEdge', 'basement.entryEdge'];
 const stepIx = id => STEPS.findIndex(s => s[0] === id);
 const tried = new Set();   // 按過「下一步」的步驟才標紅，剛打開時不會滿頁紅框
-let pickMode = '', mapReady = false;
+let pickMode = '';
 function stepOf(e) {
   if (e.sec === 'site') return 'pick';
   let m = /^edge\d+-(.+)$/.exec(e.target); if (m) return ['kind', 'roadWidthM'].includes(m[1]) ? 'confirm' : 'rules';
@@ -587,20 +592,31 @@ function siteBar() {   // 第 3 步起一直看得到已確認的基地
 const fact = (k, v, cls) => h('div', { class: 'fact' }, h('b', { text: k }), h('span', { class: cls || null, text: v }));
 
 // ----- 1 選基地 -----
+const MAP_WAY = '在地圖上點地號';
+const toolWay = () => panelOn   // 主機可以讀截圖時，第一頁就要看得出來
+  ? ['上傳地籍截圖（自動讀字）', '上傳國土測繪圖資服務雲的查詢截圖，自動填地號和面積，並描出基地。有 DXF 也從這裡上傳。']
+  : ['用地籍圖或截圖', '上傳 DXF 或地籍截圖，自動圈出各筆地號，並核對登記面積。'];
 function pickStep() {
   const way = (id, title, text, on, pressed) => h('button', { type: 'button', class: 'way', id, 'aria-pressed': pressed === undefined ? null : String(pressed), onclick: on }, h('b', { text: title }), h('span', { text }));
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'siteJsonFile', hidden: true });
   file.addEventListener('change', async () => { const f = file.files[0]; if (!f) return; file.value = ''; try { importAny(JSON.parse(await f.text()), f.name); } catch (e) { siteMsg('匯入失敗：' + (e instanceof SyntaxError ? '檔案不是 JSON' : e.message)); } });
-  const map = way('wayMap', '在地圖上點地號', '在地圖上找到位置、點選地號，面積、形狀和分區一起帶進來。', () => window.parent.postMessage({ type: 'a12:open-map' }, location.origin));
-  map.hidden = !mapReady;
-  const set = m => { pickMode = pickMode === m ? '' : m; render(); };
+  const set = m => {
+    const f = document.getElementById('toolFrame'), tool = k => k === 'map' || k === 'tool';
+    if (toolReading && f) return siteMsg('截圖還在讀取，請等讀完再切換。');
+    if (f && tool(m) && tool(pickMode) && m !== pickMode) {   // 地圖和上傳是同一個頁面：只換來源，做到一半的都留著
+      pickMode = m; siteMsg(''); toTool({ type: 'a12:mode', mode: m === 'map' ? 'map' : 'file' });
+      for (const [id, k] of [['wayMap', 'map'], ['wayTool', 'tool']]) document.getElementById(id).setAttribute('aria-pressed', String(k === m));
+      return f.scrollIntoView({ block: 'start' });
+    }
+    pickMode = pickMode === m ? '' : m; render();
+  };
   const c = card('pick', '1', '選基地', '先決定是哪一塊地。擇一種方式，做完會帶你到下一步確認。',
-    h('div', { class: 'ways' }, map,
-      way('wayTool', '用地籍圖或截圖', '上傳 DXF 或地籍截圖，自動圈出各筆地號，並核對登記面積。', () => set('tool'), pickMode === 'tool'),
+    h('div', { class: 'ways' }, way('wayMap', MAP_WAY, '在地圖上找到位置、點一下地號，面積和形狀直接帶進來。目前有臺北、桃園、新竹市、臺中、彰化。', () => set('map'), pickMode === 'map'),
+      way('wayTool', ...toolWay(), () => set('tool'), pickMode === 'tool'),
       way('wayPaste', '貼上座標', '已經有基地各點的座標（公尺），直接貼上。', () => set('paste'), pickMode === 'paste'),
       way('wayFile', '開啟存檔', '之前下載的 site.json 或基地 JSON。', () => file.click())), file,
     h('p', { class: 'note s-FAIL', id: 'siteMsg', 'aria-live': 'polite' }));
-  if (pickMode === 'tool') c.append(toolFrame());
+  if (pickMode === 'tool' || pickMode === 'map') c.append(toolFrame());
   else if (pickMode === 'paste') c.append(pastePane());
   else if (state.pts.length >= 3) c.append(h('p', { class: 'okline', text: `目前的基地：${state.pts.length} 個點，${fmt(Math.abs(shoelace(state.pts)), 2)} m²。重新選會取代它，後面填過的設計條件會保留。` }));
   else c.append(h('p', { class: 'note' }, '想先看看流程？', h('button', { type: 'button', class: 'small ghost', id: 'exampleBtn', onclick: () => { state = exampleState(); go('confirm'); } }, '載入範例基地')));
@@ -608,29 +624,29 @@ function pickStep() {
 }
 function siteMsg(t) { const m = document.getElementById('siteMsg') || document.getElementById('flash'); m.textContent = t; }
 function flash(t) { document.getElementById('flash').textContent = t; }
-let toolWin = null, panelOn = false, toolPending = false;   // panelOn：主機可以讀地籍截圖（上層 A12 告訴我們）；toolPending：剛上傳的截圖還沒用到基地
+let toolWin = null, panelOn = false, toolPending = false, toolReading = false;   // panelOn：主機可以讀地籍截圖（上層 A12 告訴我們）；toolPending：剛上傳的截圖還沒用到基地
 function held() {   // 上傳了截圖卻沒按「用這個基地」：往下走會用到舊的基地，先問清楚
-  if (!(toolPending && pickMode === 'tool' && state.step === 'pick')) return false;
-  siteMsg('剛上傳的截圖還沒用到基地。請在下面處理完，按「用這個基地，下一步」；不用的話，再按一次「用地籍圖或截圖」把它收起來。');
+  if (!(toolPending && (pickMode === 'tool' || pickMode === 'map') && state.step === 'pick')) return false;
+  siteMsg('下面選的基地還沒套用。請在下面處理完，按「用這個基地，下一步」；不用的話，再按一次「' + (pickMode === 'map' ? MAP_WAY : toolWay()[0]) + '」把它收起來。');
   document.getElementById('siteMsg').scrollIntoView({ block: 'center' }); return true;
 }
 const toTool = m => { const f = document.getElementById('toolFrame'); if (toolWin && f && f.contentWindow === toolWin) toolWin.postMessage(m, location.origin); };
 function toolFrame() {
-  toolPending = false;
-  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261224-panel' });
+  toolPending = toolReading = false;
+  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261229-map', start: pickMode === 'map' ? 'map' : 'file' });
   const f = h('iframe', { class: 'tool', id: 'toolFrame', title: '基地與地籍', src: 'site-parcels.html?' + q });
   f.addEventListener('load', () => {   // 同網域：高度跟著內容，不要兩層捲軸
     toolWin = f.contentWindow; toTool({ type: 'a12:panel-state', available: panelOn });
-    try { const el = f.contentDocument.querySelector('.wrap'), fit = () => { f.style.height = Math.ceil(el.getBoundingClientRect().height) + 4 + 'px'; }; new ResizeObserver(fit).observe(el); fit(); } catch (e) { /* 用固定高度 */ }
+    try { const el = f.contentDocument.querySelector('.wrap'), fit = () => { f.style.height = Math.ceil(el.getBoundingClientRect().bottom + f.contentWindow.scrollY) + 4 + 'px'; }; new ResizeObserver(fit).observe(el); fit(); if (pickMode === 'map') f.scrollIntoView({ block: 'start' }); } catch (e) { /* 用固定高度 */ }
   });
   return f;
 }
 window.addEventListener('message', ev => {
   if (!toolWin || ev.source !== toolWin || ev.origin !== location.origin || !ev.data) return;
   if (ev.data.type === 'a12:panel' && EMBED && panelOn) { window.parent.postMessage({ type: 'a12:panel', id: ev.data.id, files: ev.data.files }, location.origin); return; }   // 截圖讀字：交給上層送出（這裡沒有登入金鑰）
-  if (ev.data.type === 'a12:tool-pending') { toolPending = ev.data.on === true; return; }
+  if (ev.data.type === 'a12:tool-pending') { toolPending = ev.data.on === true; toolReading = ev.data.reading === true; return; }
   if (ev.data.type !== 'a12:base') return;
-  try { importBase(ev.data.json); } catch (e) { siteMsg('帶入失敗：' + e.message); document.getElementById('siteMsg').scrollIntoView({ block: 'center' }); }
+  try { importBase(ev.data.json); } catch (e) { toTool({ type: 'a12:base-failed' }); siteMsg('帶入失敗：' + e.message); document.getElementById('siteMsg').scrollIntoView({ block: 'center' }); }
 });
 function importBase(j) {   // 「基地與地籍」的結果：基地線、平移量、地籍表
   const exa = state.isExample || state.fromExample, r = siteJsonToForm(j, exa ? [] : state.parcels);
@@ -955,14 +971,14 @@ window.__autoplanForm = { buildSpec, stateFromSpec, siteJsonToForm, calcFar, get
 if (EMBED) {   // 上層頁面從「我的 A12 任務」帶回之前送出的資料
   window.addEventListener('message', ev => {   // 截圖讀字的進度和結果：轉給「基地與地籍」
     if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data) return;
-    if (ev.data.type === 'a12:panel-state') panelOn = ev.data.available === true;
+    if (ev.data.type === 'a12:panel-state') {
+      panelOn = ev.data.available === true;
+      const w = document.getElementById('wayTool'); if (w) [w.querySelector('b').textContent, w.querySelector('span').textContent] = toolWay();
+    }
     if (['a12:panel-state', 'a12:panel-progress', 'a12:panel-result'].includes(ev.data.type)) toTool(ev.data);
   });
   window.addEventListener('message', ev => {
-    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:load') {
-      if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.type === 'a12:map') { mapReady = ev.data.available === true; const w = document.getElementById('wayMap'); if (w) w.hidden = !mapReady; }
-      return;
-    }
+    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:load') return;
     const from = ev.data.from === 'map' ? 'map' : '';   // map：地圖選的基地，設計條件沿用，接著填條件
     try {
       const r = loadSpec(ev.data.spec, !!from);
