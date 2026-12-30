@@ -141,6 +141,21 @@ export async function countyAt(lon, lat, signal, ms = 10000) {   // 國土測繪
 }
 export const boxCounties = (lon, lat) => Object.keys(COUNTIES).filter(k => { const b = COUNTIES[k].box; return lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3]; });
 
+// 用 a、b 兩點連成的線把一塊地切成兩塊：兩點先貼到外框上最近的轉角或邊，再沿著連線切。切不成（離邊太遠、沒有穿過這一塊、有一塊太小）回傳 null
+export function splitRing(R, a, b) {
+  const n = R.length, foot = (p, i) => { const q = R[i], o = R[(i + 1) % n], dx = o[0] - q[0], dy = o[1] - q[1], u = Math.max(0, Math.min(1, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / (dx * dx + dy * dy || 1))); return [q[0] + dx * u, q[1] + dy * u]; }, gap = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const dx = b[0] - a[0], dy = b[1] - a[1], side = q => (q[0] - a[0]) * dy - (q[1] - a[1]) * dx; if (Math.hypot(dx, dy) < 0.2) return null;
+  const onto = p => {   // 點的位置貼到外框上：附近有轉角就用轉角，不然用兩點連線碰到邊的地方，再不然用最近的邊
+    const all = R.map((q, i) => [{ i, c: q, d: gap(p, q), k: 0 }, (() => { const o = R[(i + 1) % n], u = side(q), v = side(o); if ((u > 0) === (v > 0)) return null; const k = u / (u - v), c = [q[0] + (o[0] - q[0]) * k, q[1] + (o[1] - q[1]) * k]; return { i, c, d: gap(p, c), k: 1 }; })(), (() => { const c = foot(p, i); return { i, c, d: gap(p, c), k: 2 }; })()]).flat().filter(Boolean);
+    for (const [k, most] of [[0, 0.8], [1, 3], [2, 3]]) { const o = all.filter(o => o.k === k && o.d <= most).sort((p, q) => p.d - q.d)[0]; if (o) return o; } return null;
+  };
+  const lo = onto(a), hi = onto(b); if (!lo || !hi || gap(lo.c, hi.c) < 0.5) return null;
+  const at = t => [lo.c[0] + (hi.c[0] - lo.c[0]) * t, lo.c[1] + (hi.c[1] - lo.c[1]) * t], len = gap(lo.c, hi.c), steps = Math.max(8, Math.ceil(len / 0.25)); for (let k = 1; k < steps; k++) { const p = at(k / steps), out = Math.min(...R.map((_, i) => gap(p, foot(p, i)))); if (out > 0.1 && !inRing(...p, R)) return null; }   // 切線要整條在這一塊裡面；沿著邊走的會切出太小的一塊，下面擋掉
+  const walk = (s, e) => { const P = [s.c]; let i = s.i; if (s.i === e.i && gap(R[i], s.c) < gap(R[i], e.c)) return P.concat([e.c]); do { i = (i + 1) % n; P.push(R[i]); } while (i !== e.i); return P.concat([e.c]).map(q => q.map(v => Math.round(v * 1e3) / 1e3)).filter((q, k, A) => gap(q, A[(k + 1) % A.length]) > 0.005); };
+  const size = P => Math.abs(P.reduce((s, q, i) => { const o = P[(i + 1) % P.length]; return s + (q[0] - P[0][0]) * (o[1] - P[0][1]) - (o[0] - P[0][0]) * (q[1] - P[0][1]); }, 0)) / 2, parts = [walk(lo, hi), walk(hi, lo)];
+  return parts.every(P => P.length >= 3 && size(P) >= 1) ? parts.map(ring => ({ ring, area: Math.round(size(ring) * 100) / 100 })) : null;
+}
+
 // ---------- 地圖 ----------
 let ready;
 function leaflet() {
@@ -160,7 +175,7 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
   const tiles = (id, z) => L.tileLayer(`https://wmts.nlsc.gov.tw/wmts/${id}/default/GoogleMapsCompatible/{z}/{y}/{x}`, { maxNativeZoom: z, maxZoom: 21, attribution: '底圖：內政部國土測繪中心' });
   const base = { 電子地圖: tiles('EMAP', 19), 空照圖: tiles('PHOTO2', 20) }; base.電子地圖.addTo(map);
   L.control.layers(base, null, { collapsed: false }).addTo(map); L.control.scale({ imperial: false }).addTo(map); map.attributionControl.setPrefix('Leaflet');
-  const gLines = L.layerGroup().addTo(map), gNo = L.layerGroup().addTo(map), gPick = L.featureGroup().addTo(map);
+  const gLines = L.layerGroup().addTo(map), gNo = L.layerGroup().addTo(map), gPick = L.featureGroup().addTo(map), gKnife = L.layerGroup().addTo(map);
   const ll = R => R.map(q => { const w = toWgs84(q[0], q[1]); return [w[1], w[0]]; });
   let seen = [], area = null, where = '', stop = null, credit = '', turn = Promise.resolve(), epoch = 0, left = 0, taps = new AbortController();   // turn：點擊依序處理；epoch：換縣市或換來源時加一，之前的點擊作廢
   const label = (p, on) => { const w = toWgs84(...labelPoint(p)); return L.marker([w[1], w[0]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pno' + (on ? ' on' : ''), html: `<span>${p.no}</span>`, iconSize: [0, 0] }) }); };   // p.no 只會是數字和「-」
@@ -176,7 +191,6 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     const c = boxCounties(lon, lat); return c.length === 1 ? c[0] : '';
   }
   const none = c => PLACES[c] ? `這裡還沒有${c}的地籍線：先按上面的「① 開地籍圖」，再按「② 帶回畫面」。` : `${c || '這個位置'}還不能在地圖上點，請改用「地籍截圖描繪」。`;
-  const TWO = '這一塊裡面有兩個地號，中間的線被字蓋住，分不開。這幾筆請改用「地籍截圖描繪」自己描。';
   let shot = null, photo = null;   // shot：從國土測繪中心帶回來的畫面，蓋到的範圍用它的地籍線
   async function load() {
     const b = map.getBounds(), c = map.getCenter();
@@ -200,9 +214,8 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     try {
       const onShot = !!shot && shot.area.contains([lat, lng]), mine = picked().find(x => inParcel(e, n, x)); let p = mine || (onShot ? shot.parcels : seen.filter(x => !x.shot)).find(x => inParcel(e, n, x));   // 看按在哪裡決定用哪一份，不看畫面中心
       if (!mine && p && p.shot) {   // 帶回來的畫面：這時候才讀地號
-        if (p.two) return say(TWO, 'warn');
         if (p.open) return say('這一筆的地籍線在畫面上不完整（被視窗、標記或文字蓋住）。請改用截圖貼上（Ctrl+V），線會比較清楚；還是不行，這一筆就用「地籍截圖描繪」自己描。', 'warn');
-        const r = p.read(); if (r.two) return say(TWO, 'warn'); if (r.more) p.more = p.ask = true; p.no = p.more ? '' : r.no;
+        const r = p.read ? p.read() : {}; if (r.more) p.more = p.ask = true; p.no = p.more ? '' : r.no || '';
       }
       if (!p && onShot) return say('這一筆沒有整筆在帶回的畫面裡。請在國土測繪中心的網站把整筆移到畫面中間，再帶回一次。', 'warn');
       if (!p) {
@@ -219,14 +232,19 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
       toggle(p); redraw();
     } catch (x) { if (!dead()) say('縣市政府的地籍圖暫時沒有回應，請再點一次，或改用「地籍截圖描繪」。', 'warn'); }
   }
+  let knife = null;   // 會員自己點隔線的兩端，把黏在一起的兩筆切開
+  function cut(done) { knife = done ? { at: [], done } : null; gKnife.clearLayers(); box.style.cursor = done ? 'crosshair' : ''; if (done) say('在兩筆中間的隔線上，兩端各點一下。'); }
+  function swap(key, parts) { if (!shot) return; const i = shot.parcels.findIndex(p => p.key === key); if (i >= 0) { const was = shot.parcels.splice(i, 1, ...parts)[0]; parts.forEach(p => { p.was = was; }); if (seen === shot.parcels) lines(); } }
+  function whole(key) { if (!shot) return; const ps = shot.parcels.filter(p => p.was && p.was.key === key); if (!ps.length) return; shot.parcels.splice(shot.parcels.indexOf(ps[0]), 1, ps[0].was); for (const p of ps.slice(1)) shot.parcels.splice(shot.parcels.indexOf(p), 1); if (seen === shot.parcels) lines(); }   // 切開的都移除了：變回還沒切的那一塊
   map.on('click', ev => {
+    if (knife) { const k = knife, { lng, lat } = ev.latlng; k.at.push(toTwd97(lng, lat)); gKnife.addLayer(L.circleMarker([lat, lng], { radius: 5, color: '#0b5cad', weight: 2, fillOpacity: 1, fillColor: '#fff', interactive: false })); if (k.at.length < 2) return say('再點隔線的另一端。'); cut(null); return k.done(k.at); }
     const { lng, lat } = ev.latlng, my = epoch, { signal } = taps; wait(++left);
     turn = turn.then(() => my === epoch ? tap(lng, lat, my, signal) : null).finally(() => { if (my === epoch) wait(--left); });
   });
   function fit(ps) { const g = L.latLngBounds(ps.flatMap(p => ll(p.rings[0]))); map.fitBounds(g, { maxZoom: 19, padding: [60, 60] }); }
   if (picked().length) fit(picked()); else map.setView([start[1], start[0]], LINES_ZOOM);
   redraw();
-  const cancel = () => { epoch++; taps.abort(); taps = new AbortController(); turn = Promise.resolve(); if (left) wait(left = 0); };   // 還在查的點擊作廢
+  const cancel = () => { epoch++; taps.abort(); taps = new AbortController(); turn = Promise.resolve(); if (left) wait(left = 0); if (knife) cut(null); };   // 還在查的點擊作廢
   async function setShot(s, live = () => true) {   // s：nlsc-shot.js 的 take()；live：會員還在等這張圖。先問清楚縣市才動地圖。回傳縣市
     let county = '', box2 = null;
     if (s) {
@@ -240,5 +258,5 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     }
     await load(); return '';
   }
-  return { map, redraw, fit, setShot, sees: p => !!shot && ll(p.rings[0]).every(q => shot.area.contains(q)), parcels: () => shot ? shot.parcels : [], center: () => { const c = map.getCenter(); return [c.lng, c.lat]; }, cancel, go: (lon, lat) => map.setView([lat, lon], 19), resize: () => map.invalidateSize() };
+  return { map, redraw, fit, setShot, cut, swap, whole, sees: p => !!shot && ll(p.rings[0]).every(q => shot.area.contains(q)), parcels: () => shot ? shot.parcels : [], center: () => { const c = map.getCenter(); return [c.lng, c.lat]; }, cancel, go: (lon, lat) => map.setView([lat, lon], 19), resize: () => map.invalidateSize() };
 }
