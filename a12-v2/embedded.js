@@ -40,6 +40,7 @@ const TEMPLATE = `
     </div>
     <div data-done hidden>
       <p class="a12-verdict" data-verdict></p>
+      <div class="a12-fix" data-fix hidden></div>
       <div class="a12-counts" data-counts></div>
       <dl class="a12-summary" data-summary></dl>
       <div class="a12-tabs" role="tablist" data-tabs></div>
@@ -48,7 +49,7 @@ const TEMPLATE = `
       <div class="a12-checks" data-checks></div>
       <p class="a12-hint">DXF 單位為公尺（m），平面、剖面、立面分圖層放在同一個檔案。檢核表列出的「未檢核」項目沒有自動檢查，請人工確認。</p>
     </div>
-    <p class="a12-failed" data-failed hidden></p>
+    <div class="a12-failed" data-failed hidden></div>
   </section>
   <section class="a12-panel a12-history">
     <div class="a12-history-head"><h3>我的 A12 任務</h3><button type="button" class="a12-secondary" data-refresh>重新整理</button></div>
@@ -129,10 +130,11 @@ function formatTime(seconds) {
 
 
 export async function mount(host, platform) {
+  try { await import(asset('./advice.js?v=20261230-advice1')); } catch { /* 填寫規則（和表單同一份）載不到時，結果頁照樣顯示檢核表 */ }
   const shadow = host.attachShadow({ mode: 'open' });
   await new Promise((resolve, reject) => {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261230-nlsc4');
+    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261230-advice1');
     link.onload = resolve; link.onerror = () => reject(Error('A12 樣式載入失敗，請重試。'));
     shadow.append(link);
   });
@@ -143,11 +145,12 @@ export async function mount(host, platform) {
     form: q('[data-form]'), msg: q('[data-msg]'), result: q('[data-result]'), empty: q('[data-empty]'), progress: q('[data-progress]'),
     stage: q('[data-stage]'), bar: q('[data-bar]'), elapsed: q('[data-elapsed]'), done: q('[data-done]'), verdict: q('[data-verdict]'),
     counts: q('[data-counts]'), summary: q('[data-summary]'), tabs: q('[data-tabs]'), preview: q('[data-preview]'),
-    previewNote: q('[data-preview-note]'), actions: q('[data-actions]'), checks: q('[data-checks]'), failed: q('[data-failed]'),
+    previewNote: q('[data-preview-note]'), actions: q('[data-actions]'), checks: q('[data-checks]'), fix: q('[data-fix]'), failed: q('[data-failed]'),
     history: q('[data-history]'), refresh: q('[data-refresh]'),
   };
 
   let mapUrl = '', mapWin = null, mapSession = -1, formReady = false, pendingLoad = null, mapAnswer = null;
+  let formJob = null;   // the job whose answers are still in the form: going back to a field then keeps what was typed since
   let allowed = false, owner, session = 0, check = 0, watching = null, shownJob = null, previewUrl = '', submitting = false, imageRequest = 0;
   let panelOn = false, reading = null;   // 地籍截圖讀字: offered by the host right now; the upload being read
   const imageCache = new Map();
@@ -176,10 +179,10 @@ export async function mount(host, platform) {
   async function loadForm(email, version) {
     const id = await draftId(email);
     if (version !== check) return;
-    const src = asset(`./form.html?v=20261230-nlsc4&embed=aias&draft=${id}`);
+    const src = asset(`./form.html?v=20261230-advice1&embed=aias&draft=${id}`);
     if (ui.form.getAttribute('src') !== src) { formReady = false; ui.form.setAttribute('src', src); }
   }
-  function unloadForm() { formReady = false; pendingLoad = null; ui.form.removeAttribute('src'); }
+  function unloadForm() { formReady = false; pendingLoad = null; formJob = null; ui.form.removeAttribute('src'); }
 
   function resetSession() {
     session += 1; watching = null; shownJob = null; reading = null; panelOn = false; keys.clear(); ui.msg.textContent = ''; unloadForm();
@@ -215,6 +218,7 @@ export async function mount(host, platform) {
       }
       const job = await response.json();
       if (version !== session) return;
+      formJob = job.job_id;
       reply(id, job.status === 'completed' ? '這份資料剛剛算過，結果在「計算結果」。' : '已送出，排隊計算中，結果會顯示在「計算結果」。');
       void watch(job.job_id, version);
       void loadHistory();
@@ -303,6 +307,7 @@ export async function mount(host, platform) {
     if (mapSession !== session || !allowed || !ui.form.getAttribute('src')) return answer(false, '請先在 A12 視窗登入、確認已開通，再按一次「送到 A12」。');
     if (submitting || watching) return answer(false, 'A12 上一件還在計算中，完成後再按一次「送到 A12」。');
     const load = { type: 'a12:load', spec: data.spec, from: 'map' };
+    formJob = null;
     mapAnswer = answer;
     answer(true, 'A12 已收到，正在帶進表單…');
     if (formReady) ui.form.contentWindow?.postMessage(load, location.origin); else pendingLoad = load;
@@ -399,13 +404,61 @@ export async function mount(host, platform) {
     return table;
   }
 
+  // ---- 不合格 → 原因、改哪一格；按鈕把那次的資料帶回表單，直接跳到要改的地方 ----
+  async function jobInput(job) {
+    const response = await timedFetch(api() + `/api/a12/jobs/${encodeURIComponent(job.job_id)}/input`, { headers: auth() }, 30000);
+    if (!response.ok) throw Error();
+    return response.json();
+  }
+  async function toForm(job, extra, button) {
+    const version = session; button.disabled = true;
+    try {
+      let message = { type: 'a12:goto', ...extra };
+      if (formJob !== job.job_id) {   // the form holds something else: bring this job's answers back first
+        const spec = await jobInput(job);
+        if (version !== session) return;   // never hand one member's site to the next member's form
+        message = { ...message, type: 'a12:load', spec }; formJob = job.job_id;
+      }
+      ui.form.contentWindow?.postMessage(message, location.origin);
+      ui.form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch { ui.msg.textContent = '無法帶回這次的基地資料，請稍後再試。'; }
+    finally { button.disabled = false; }
+  }
+  const action = (className, label, job, extra) => { const b = el('button', className, label); b.type = 'button'; b.addEventListener('click', () => { void toForm(job, extra, b); }); return b; };
+  function fixCard(job, item) {
+    const card = el('li'), row = el('div', 'a12-fix-do');
+    card.append(el('b', '', item.title + (item.id ? `（${item.id}）` : '')));
+    if (item.why) card.append(el('p', '', '原因：' + item.why));
+    if (item.how) card.append(el('p', '', '怎麼改：' + item.how));
+    for (const fix of item.fixes || []) row.append(action('a12-secondary', '套用：' + fix.label, job, { set: fix.set, focus: item.target, note: '已改好：' + fix.label + '。確認後再按「開始排平面」。' }));
+    for (const to of item.go || []) row.append(action('a12-secondary', '去改：' + to.label, job, { focus: to.target }));
+    card.append(row);
+    return card;
+  }
+  function showFixes(job, r, spec) {
+    const advice = globalThis.A12Advice, items = advice ? advice.explain(r.checks, spec) : [], tips = advice ? advice.suggestions(r.checks) : [];
+    ui.fix.replaceChildren(); ui.fix.hidden = !items.length;
+    if (!items.length) return;
+    for (const tip of tips) {   // 計算主機真的試算過的改法放最前面
+      const box = el('div', 'a12-tip'); ui.fix.append(box);
+      if (!tip.ok) { box.append(el('b', '', '程式另外試過其他設定'), el('p', '', tip.text)); continue; }
+      const ul = el('ul'); for (const x of tip.items) ul.append(el('li', '', x));
+      box.append(el('b', '', tip.legal ? '程式試算過：改成這樣（要縮小地下室退縮）' : `程式試算過：改成這樣${tips.length > 1 ? '（不動地下室退縮）' : ''}`), ul, el('p', '', tip.result),
+        action(tip.clean ? 'a12-primary' : 'a12-secondary', '套用這組設定，帶回表單', job, { set: spec ? advice.fromRun(spec, tip.set) : tip.set, focus: 'sendBtn', note: '已套用程式試算過的設定，確認後再按「開始排平面」。' }));
+    }
+    const ol = el('ol'); for (const item of items) ol.append(fixCard(job, item));
+    ui.fix.append(el('h4', 'a12-checks-head', `不合格的 ${items.length} 項：原因和要改的地方`), ol);
+  }
+
   async function showDone(job, version) {
     const r = job.result || {}, counts = r.counts || {}, files = job.files || [];
     clearImages();
     ui.verdict.className = 'a12-verdict ' + (r.verdict === 'PASS' ? 'is-pass' : 'is-fail');
-    ui.verdict.textContent = r.verdict === 'PASS' ? '自動檢核沒有不合格項目' : `有 ${counts.FAIL || 0} 項不合格（${(r.fails || []).join('、')}）`;
+    ui.verdict.textContent = r.verdict === 'PASS' ? '自動檢核沒有不合格項目' : `有 ${counts.FAIL || 0} 項不合格，照下面改好再算一次`;
     ui.counts.replaceChildren(...['FAIL', 'WARN', 'UNCHECKED', 'PASS'].map(status =>
       el('span', 'a12-count is-' + status + (counts[status] ? '' : ' is-zero'), `${CHECK_LABEL[status]} ${counts[status] || 0}`)));
+    showFixes(job, r, null);
+    if (counts.FAIL) void jobInput(job).then(spec => { if (version === session && shownJob === job.job_id) showFixes(job, r, spec); }).catch(() => {});   // with the answers of that run the reasons name the exact fields
     ui.summary.replaceChildren();
     const row = (label, value) => { ui.summary.append(el('dt', '', label), el('dd', '', value)); };
     row('方案', job.source_name || '');
@@ -442,8 +495,15 @@ export async function mount(host, platform) {
   ui.preview.addEventListener('click', () => { if (previewUrl) window.open(previewUrl, '_blank', 'noopener'); });
 
   function showFailed(job) {
-    ui.failed.textContent = job.public_error || '生成失敗，請聯絡管理員。';
+    ui.failed.replaceChildren(el('p', '', job.public_error || '生成失敗，請聯絡管理員。'));
     showPanel('failed');
+    const version = session;
+    void jobInput(job).then(spec => {   // 算不出來時，把看得出來的填寫問題一起列出來
+      if (version !== session || shownJob !== job.job_id || !globalThis.A12Advice) return;
+      const found = globalThis.A12Advice.review(spec).filter(x => x.level !== 'note'); if (!found.length) return;
+      const ol = el('ol'); for (const x of found) ol.append(fixCard(job, { ...x, go: [{ label: '這一格', target: x.target }] }));
+      const box = el('div', 'a12-fix'); box.append(el('h4', 'a12-checks-head', '這次填的資料有這些問題'), ol); ui.failed.append(box);
+    }).catch(() => {});
   }
 
   async function openJob(job) {
@@ -464,10 +524,9 @@ export async function mount(host, platform) {
     button.disabled = true;
     const version = session;
     try {
-      const response = await timedFetch(api() + `/api/a12/jobs/${encodeURIComponent(job.job_id)}/input`, { headers: auth() }, 30000);
-      if (!response.ok) throw Error();
-      const spec = await response.json();
+      const spec = await jobInput(job);
       if (version !== session) return;   // never hand one member's site to the next member's form
+      formJob = job.job_id;
       ui.form.contentWindow?.postMessage({ type: 'a12:load', spec }, location.origin);
       ui.form.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch { ui.msg.textContent = '無法帶回這次的基地資料，請稍後再試。'; }

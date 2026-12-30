@@ -1,0 +1,134 @@
+// A12-v2 填寫規則 (a12-v2/advice.js). Run: node --test tests/a12-v2-advice.test.mjs
+// The expected values follow the calculation host (autoplan edges.survey_check, land.compute, parking.tiered, basement.plan).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import '../a12-v2/advice.js';
+
+const { review, explain, suggestions, surveyBad, basementFit } = globalThis.A12Advice;
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const ROAD = { kind: '主要面前道路', roadWidthM: 15, groundM: 3, basement: { setbackM: 1 } }, SIDE = { kind: '鄰地境界線', groundM: 3, basement: { setbackM: 1 } };
+const SAID = { arcade: 'none', front: 3, rear: 'none', side: 'none', all: 'none' };
+const site = (over = {}) => ({ site: { polygon: [[0, 0], [36, 0], [36, 44], [0, 44]] }, edges: [ROAD, SIDE, SIDE, SIDE].map(e => ({ ...e })),
+  land: { parcels: [{ number: '1', areaM2: 1584, coverageRatio: 0.6, floorAreaRatio: 2.1 }], capRatio: 1.5 }, setbackSurvey: { ...SAID }, ...over });
+const ids = (spec, level) => review(spec).filter(x => !level || x.level === level).map(x => x.id);
+const only = (spec, id) => { const f = review(spec).filter(x => x.id === id && x.level !== 'note'); assert.equal(f.length, 1, JSON.stringify(review(spec))); return f[0]; };
+
+test('a site filled in properly says nothing', () => assert.deepEqual(review(site()), []));
+
+test('setback answers against the edges: which answer, which edges, and both ways to repair it', () => {
+  const s = site(); s.setbackSurvey.front = 'none';
+  const x = only(s, 'S0a');
+  assert.equal(x.level, 'conflict');
+  assert.match(x.why, /前院退縮答「沒有」.*邊 0 的 1F 退縮填 3 m/);
+  assert.deepEqual(x.fixes.map(f => f.set), [[{ survey: 'front', value: 3 }], [{ edge: 0, key: 'groundM', value: 0 }]]);
+});
+test('各向退縮 counts for the front too, as on the host', () => {
+  assert.deepEqual(surveyBad(site({ setbackSurvey: { ...SAID, front: 'none', all: 3 } })), []);
+  assert.deepEqual(surveyBad(site({ setbackSurvey: { ...SAID, front: 2, all: 3 } })), []);
+  assert.equal(surveyBad(site({ setbackSurvey: { ...SAID, front: 3, all: 5 } })).length, 1);
+  assert.deepEqual(surveyBad(site({ setbackSurvey: { ...SAID, front: { m: 3, where: '南側' } } })), []);
+});
+test('every repair that is offered really ends the conflict; when none can, it says what to change', () => {
+  const values = ['none', 1.5, 3, 3.64, undefined];
+  for (const arcade of values) for (const front of values) for (const all of values) for (const g of [0, 3, 3.64]) for (const arc of [false, true]) {
+    const s = site({ setbackSurvey: { arcade, front, rear: 'none', side: 'none', all } });
+    Object.assign(s.edges[0], { groundM: g, arcade: arc, upperM: 0 }); Object.assign(s.edges[1], { kind: '主要面前道路', groundM: 3 });
+    const x = review(s).find(i => i.id === 'S0a' && /問卷和/.test(i.title));
+    assert.equal(Boolean(x), surveyBad(s).length > 0);
+    if (!x) continue;
+    for (const f of x.fixes) { const t = structuredClone(s); for (const c of f.set) if (c.survey) t.setbackSurvey[c.survey] = c.value; else t.edges[c.edge][c.key] = c.value; assert.deepEqual(surveyBad(t), [], f.label); }
+    if (!x.fixes.length) assert.match(x.why, /種類改成「面前道路」/);
+  }
+});
+
+test('percentages typed as a fraction are recognised and offered as percent', () => {
+  const s = site(); s.land.parcels[0].floorAreaRatio = 0.021; s.land.parcels[0].coverageRatio = 0.006;
+  const f = review(s).filter(x => x.id === 'L1');
+  assert.deepEqual(f.map(x => x.fixes[0].label), ['改成 60%', '改成 210%']);
+  assert.ok(Math.abs(f[1].fixes[0].set[0].value - 2.1) < 1e-9);
+});
+test('what the host refuses is stopped before sending', () => {
+  const stop = (change, id, text) => { const s = site(); change(s); const x = review(s).find(i => i.level === 'stop'); assert.ok(x, text); assert.equal(x.id, id, text); assert.match(x.title, new RegExp(text)); assert.ok(x.why && x.target); };
+  stop(s => { s.land.parcels.push({ ...s.land.parcels[0] }); }, 'L1', '重複');
+  stop(s => { s.land.parcels[0].floorAreaRatio = 21; }, 'L1', '容積率');
+  stop(s => { s.land.parcels[0].excavationRatio = 1.2; }, 'L5', '開挖率');
+  stop(s => { s.land.capRatio = 0.5; }, 'L3', '上限倍率');
+  stop(s => { s.edges[1].groundM = 300; }, 'S0', '1F 退縮');
+  stop(s => { s.edges.forEach(e => { e.groundM = 30; }); s.setbackSurvey.front = 30; }, 'S0', '扣完沒有地方可以蓋');
+  stop(s => { s.parking = { carTiers: [{ uptoM2: 2000, perM2: 150 }] }; }, 'P1', '最後一級');
+  stop(s => { s.parking = { carTiers: [{ uptoM2: 2000, perM2: 150 }, { uptoM2: 1000, perM2: 200 }, { uptoM2: null, perM2: 250 }] }; }, 'P1', '沒有比前一級大');
+  stop(s => { s.basement = { layout: 'helix' }; }, 'P1', '車道進出邊');
+  stop(s => { s.basement = { entryEdge: 2 }; }, 'P1', '不是道路');
+  stop(s => { s.basement = { layout: 'ring', entryEdge: 0, b1Use: 'cars' }; }, 'P1', 'B1 只能放機車');
+  stop(s => { s.basement = { groundRaiseM: 2 }; }, 'P1', '1F 抬高');
+  stop(s => { s.site.polygon = s.site.polygon.map(([x, y]) => [x * 1000, y * 1000]); }, 'S0', '超過 250 m');
+});
+test('entries that contradict each other', () => {
+  const s = site(); s.land.parcels[0].allowedUses = ['辦公室', '店鋪'];
+  assert.deepEqual(only(s, 'L4').fixes[0].set[0].value, ['辦公室', '店鋪', '辦公']);
+  s.land.parcels[0].allowedUses = ['住宅']; assert.deepEqual(only(s, 'L4').fixes, []);   // the law decides, not a button
+  const a = site(); a.edges[1].arcade = true; a.edges[1].upperM = 0; assert.match(only(a, 'S0a').title, /不是道路，卻勾了騎樓/);
+  const t = site(); t.tower = { coreTemplate: 'helixSplit' }; assert.match(only(t, 'H2').title, /只能配螺旋坡道/);
+  const r = site(); r.basement = { groundRaiseM: 1.5 }; assert.equal(only(r, 'P4').fixes[0].set[0].value, 1.2);   // two ramps above each other keep 2.1 m
+  const h = site(); h.land.parcels[0].maxHeightM = 5; assert.match(only(h, 'E5').title, /連一層都蓋不了/);
+});
+test('questions that were not answered are a reminder, not a block', () => assert.deepEqual(ids(site({ setbackSurvey: {} })), ['S0a']) || assert.deepEqual(ids(site({ setbackSurvey: {} }), 'note'), ['S0a']));
+
+// a slanted site: along its longest main road the ramp and its two aisles do not fit (made up, checked with the host's own program)
+const SLANT = [[65, 21], [44, 42], [14, 39], [1, 35], [21, 0]];
+const slant = (basement = {}) => site({ site: { polygon: SLANT }, basement, edges: [ROAD, ROAD, ROAD, SIDE, SIDE].map(e => ({ ...e })), land: { parcels: [{ number: '1', areaM2: 1545.5, coverageRatio: 0.6, floorAreaRatio: 2.1 }], capRatio: 1.5 } });
+test('a basement that cannot hold the ramp is told before sending, with sizes and directions that fit', () => {
+  const x = only(slant(), 'P1');
+  assert.equal(x.level, 'conflict'); assert.match(x.why, /照邊 1.*大約 [\d.]+ × [\d.]+ m.*至少要約 16\.5 × [\d.]+ m/);
+  const f = x.fixes.find(i => i.set[0].kv === 'basement.orientEdge'); assert.equal(f.set[0].value, 4);   // the host works out a full building with 邊 4 (autoplan tests/test_advise.py)
+  assert.deepEqual(ids(slant({ orientEdge: f.set[0].value })), []);
+});
+test('the ramp length follows the host: 1/8 with motorcycles, shorter when 1F is raised or B1 holds cars', () => {
+  const L = b => basementFit(site({ basement: b }), { strict: true }).L;
+  assert.ok(Math.abs(L({}) - 25.6) < 1e-9); assert.ok(Math.abs(L({ groundRaiseM: 1.2 }) - 24) < 1e-9); assert.ok(Math.abs(L({ b1Use: 'cars' }) - 23) < 1e-9);
+});
+
+test('results: each failed item gets a reason, what to change and where; system checks are not blamed on the member', () => {
+  const s = site(); s.setbackSurvey.front = 'none';
+  const out = explain([{ id: 'S0a', status: 'FAIL', detail: '…和各邊設定不一致：邊 0 前院應為 0 m' }, { id: 'P1', status: 'FAIL', detail: '停車級距只填到 2000 m²，面積 1 超出' }, { id: 'O1', status: 'FAIL', detail: '讀取失敗' },
+    { id: 'ZZ', name: '新的檢查', status: 'FAIL', detail: '原因' }, { id: 'L3', status: 'WARN' }], s);
+  assert.deepEqual(out.map(x => x.id), ['S0a', 'P1', 'O1', 'ZZ']);
+  assert.equal(out[0].fixes.length, 2); assert.match(out[1].how, /留空白/); assert.match(out[2].how, /不是你填錯/); assert.equal(out[3].title, '新的檢查');
+  for (const x of out) assert.ok(x.title && x.why && x.how && x.go.length, x.id);
+  assert.equal(explain([{ id: 'P1', status: 'FAIL', detail: '地下室排不下繞行車道（…）' }], null)[0].go[0].target, 'kv-basement_orientEdge');   // also without the answers
+});
+test('every field a rule points to exists in the form', () => {
+  const form = read('a12-v2/form.html'), code = read('a12-v2/advice.js'), schema = JSON.parse(/<script[^>]*id="schema"[^>]*>([^]*?)<\/script>/.exec(form)[1]);
+  const kv = Object.values(schema.kv).flat(), known = new Set(kv.map(f => f.path.replace(/\./g, '_')));
+  for (const [, id] of code.matchAll(/'kv-([\w.]+)'/g)) if (id) assert.ok(known.has(id), id);
+  for (const [, path] of code.matchAll(/(?:kv: |kvId\()'([\w.]+)'/g)) assert.ok(path.endsWith('.') || known.has(path.replace(/\./g, '_')), path);
+  const templates = Object.fromEntries(kv.find(f => f.path === 'tower.coreTemplate').options.filter(o => o[1]).map(([a, b]) => [b, a]));
+  for (const [id, name] of Object.entries(templates)) assert.ok(code.includes(`${id}: '${name}'`), id);
+});
+test('settings the host has tried out are read back exactly', () => {
+  const [a, b] = suggestions([{ id: 'G1', detail: '程式試了 12 種組合，都沒有比較好。' }, { id: 'G2', detail: '坡道型式：直線坡道（預設）；平面方向邊：邊 5；核心範本：案例 A（陽台在長邊）；1F 抬高：1.5 m；地下室退縮：每邊最多 1 m（先確認當地規定允許） → 試算結果：地下 3 層' }]);
+  assert.equal(a.ok, false);
+  assert.deepEqual(b.set, [{ kv: 'basement.layout', value: null }, { kv: 'basement.orientEdge', value: 5 }, { kv: 'tower.coreTemplate', value: 'caseA' }, { kv: 'basement.groundRaiseM', value: 1.5 }, { basementMax: 1 }]);
+  assert.equal(b.items.length, 5); assert.equal(b.legal, true);
+});
+test('once the host has tried settings out, the page does not offer its own estimate beside them, and the clean one comes first', () => {
+  const p1 = { id: 'P1', status: 'FAIL', detail: '地下室排不下繞行車道（…）' }, g = (id, end) => ({ id, status: 'INFO', detail: `平面方向邊：邊 3 → 試算結果：地下 2 層，${end}` });
+  assert.ok(explain([p1], slant())[0].fixes.length);
+  assert.deepEqual(explain([p1, g('G1', '沒有排法上的不合格')], slant())[0].fixes, []);
+  const none = slant({}); none.site.polygon = SLANT.map(([x, y]) => [x * 0.7, y * 0.7]);   // too small: the page has no way out of its own here
+  assert.match(only(none, 'P1').why, /照樣送出/);
+  const after = explain([p1, g('G1', '沒有排法上的不合格')], none)[0]; assert.doesNotMatch(after.why, /照樣送出|估不到/); assert.match(after.how, /程式試算過/);
+  assert.deepEqual(suggestions([g('G1', '還有 1 項不合格'), g('G2', '沒有排法上的不合格')]).map(x => x.legal), [true, false]);
+});
+test('applying one tried setting after another never mixes them', () => {
+  const set = globalThis.A12Advice.fromRun(slant({ groundRaiseM: 0.5 }), [{ kv: 'basement.orientEdge', value: 3 }]), last = path => set.filter(c => c.kv === path).pop().value;
+  assert.equal(last('basement.orientEdge'), 3); assert.equal(last('basement.groundRaiseM'), 0.5); assert.equal(last('tower.coreTemplate'), null);
+  assert.equal(set.filter(c => c.key === 'basement' && c.value.setbackM === 1).length, 5);
+});
+test('wiring: form and results use the same rules file, and it is not possible to send past a conflict unseen', () => {
+  const form = read('a12-v2/form.html'), embedded = read('a12-v2/embedded.js');
+  const v = /advice\.js\?v=([\w-]+)/.exec(form)[1]; assert.equal(/advice\.js\?v=([\w-]+)/.exec(embedded)[1], v);
+  assert.match(form, /if \(lastSpec && warns\.length && sendKey !== warnKey\(warns\)\)/);
+  assert.match(embedded, /if \(version !== session\) return;   \/\/ never hand one member's site/);
+});

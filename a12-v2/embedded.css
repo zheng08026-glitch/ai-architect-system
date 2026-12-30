@@ -72,3 +72,14 @@
   .a12-row-time, .a12-row-name { grid-column: 1 / -1; }
   .a12-form { height: 75vh; min-height: 480px; }
 }
+.a12-fix { display: grid; gap: 12px; margin: 12px 0 16px; }
+.a12-fix[hidden] { display: none; }
+.a12-fix ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.a12-fix ol > li, .a12-tip { padding: 12px 14px; border: 1px solid var(--line-soft); border-left: 4px solid var(--amber, #ffd27a); border-radius: 8px; }
+.a12-tip { border-left-color: var(--cyan); }
+.a12-tip ul { margin: 6px 0; padding-left: 20px; }
+.a12-fix p { margin: 6px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
+.a12-tip .a12-primary { margin-top: 10px; }
+.a12-fix-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.a12-fix-do button { white-space: normal; text-align: left; }
+.a12-failed p { margin: 0; }

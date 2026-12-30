@@ -46,6 +46,13 @@ input[type=text], input[type=date], select, textarea { width: 100%; font: inheri
 textarea { font-family: var(--mono); font-size: .85rem; min-height: 120px; }
 input.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.warn-field { border-color: var(--warn) !important; box-shadow: 0 0 0 1px var(--warn); }
+.issues { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.issues li { border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; padding: 10px 14px; background: var(--surface); }
+.issues li.is-stop { border-left-color: var(--bad); } .issues li.is-note { border-left-color: var(--line); }
+.issues p { margin: 4px 0 0; font-size: .9rem; max-width: 72ch; }
+.issues .do { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .issues .do button { text-align: left; white-space: normal; }
+.issues-h { margin: 12px 0 0; font-weight: 600; }
 .bad-field { border-color: var(--bad) !important; box-shadow: 0 0 0 1px var(--bad); }
 .unit { display: flex; align-items: center; gap: 6px; } .unit span { color: var(--muted); font-size: .85rem; flex: none; }
 a.btn { display: inline-block; text-decoration: none; line-height: 1.5; }
@@ -138,6 +145,7 @@ button.big { padding: 10px 26px; font-weight: 700; }
 </div>
 
 <script type="application/json" id="schema">{"kv": {"基本": [{"path": "name", "label": "方案名稱", "kind": "text", "note": "報告、圖面的標題", "options": null, "required": true}, {"path": "source", "label": "資料來源", "kind": "text", "note": "基地形狀、退縮、數字從哪裡來（DWG、謄本、試算表…）", "options": null, "required": false}, {"path": "program.buildingType", "label": "建築類型", "kind": "choice", "note": "目前只有辦公", "options": [["辦公", "辦公"]], "required": true}, {"path": "program.mode", "label": "排法", "kind": "choice", "note": "目前只有停車優先（先排地下停車，再排地上）", "options": [["停車優先", "parking-first"]], "required": true}, {"path": "basement.floorHeightsM.1F", "label": "1F 樓高 m", "kind": "num", "note": "空白＝程式預設", "options": null, "required": false}, {"path": "basement.floorHeightsM.typical", "label": "標準層樓高 m", "kind": "num", "note": "空白＝程式預設", "options": null, "required": false}, {"path": "basement.groundRaiseM", "label": "1F 比基地地面抬高 m", "kind": "num", "note": "空白＝1.0 m；影響地下室車道（1F→B1 坡道）長度、建築物高度", "options": null, "required": false}, {"path": "basement.orientEdge", "label": "平面方向邊（邊號）", "kind": "int", "note": "平面拉水平垂直對齊這條邊；空白＝最長的主要面前道路", "options": null, "required": false}, {"path": "tower.fallZone", "label": "落物曲線做法", "kind": "choice", "note": "空白＝樓高到哪退到哪", "options": [["樓高到哪退到哪", "progressive"], ["50 m 以上一次退", "above50"], ["整棟一起退", "whole"]], "required": false}, {"path": "tower.coreTemplate", "label": "核心範本", "kind": "choice", "note": "空白＝自動（螺旋坡道用分離式，環狀車道用案例 A，其他用標準）；環狀車道只能用案例 A", "options": [["自動（依坡道型式）", null], ["標準（兩間排煙室）", "vestibule"], ["A 梯陽台＋B 梯排煙室兼梯廳", "balcony"], ["案例 A（陽台在長邊）", "caseA"], ["緊湊（U 形坡道內側）", "compact"], ["分離式（螺旋坡道）", "helixSplit"]], "required": false}, {"path": "tower.stairB", "label": "特安梯B 位置（分離式核心）", "kind": "choice", "note": "空白＝貼核心（自動選邊）", "options": [["貼核心（自動選邊）", "core"], ["貼核心・男廁側", "core-m"], ["貼核心・女廁側", "core-f"], ["臨路段兩端", "end"]], "required": false}, {"path": "tower.avoidFireReview", "label": "避開防綜（25 層、90 m 以下）", "kind": "bool", "note": "空白＝是", "options": [["是", true], ["否", false]], "required": false}], "容積": [{"path": "land.capRatio", "label": "容積上限倍率", "kind": "pct", "note": "例：200%＝基準容積 × 2；空白＝暫用 200%（保守可填 150%）", "options": null, "required": false}, {"path": "land.transfer.ratio", "label": "容積移轉比例", "kind": "pct", "note": "基準容積的百分比；沒有就空白", "options": null, "required": false}, {"path": "land.transfer.addM2", "label": "容積移轉定額 m²", "kind": "num", "note": "另外加的固定面積；沒有就空白", "options": null, "required": false}], "停車": [{"path": "parking.source", "label": "停車法規來源", "kind": "text", "note": "例：臺北市土管辦公；下面兩張級距表照它填", "options": null, "required": false}, {"path": "parking.basisM2", "label": "計算樓地板 m²", "kind": "num", "note": "空白＝用允建容積", "options": null, "required": false}, {"path": "parking.extraCars", "label": "另加汽車（輛）", "kind": "int", "note": "法定以外另外要的車位", "options": null, "required": false}, {"path": "parking.loading", "label": "裝卸位（個）", "kind": "int", "note": "", "options": null, "required": false}, {"path": "parking.accessible", "label": "無障礙車位（個）", "kind": "int", "note": "", "options": null, "required": false}, {"path": "basement.maxFloors", "label": "地下室最多幾層", "kind": "int", "note": "", "options": null, "required": false}, {"path": "basement.entryEdge", "label": "車道進出邊（邊號）", "kind": "int", "note": "螺旋、後翼直線、環狀車道一定要填", "options": null, "required": false}, {"path": "basement.layout", "label": "坡道型式", "kind": "choice", "note": "空白＝直線坡道", "options": [["直線坡道（預設）", null], ["後翼直線坡道（凸字形）", "rearRamp"], ["螺旋坡道（後翼半圈）", "helix"], ["環狀車道（敦南案柱網）", "ring"]], "required": false}, {"path": "basement.b1Use", "label": "B1 用途", "kind": "choice", "note": "空白＝機車", "options": [["機車", "motorcycles"], ["汽車", "cars"]], "required": false}, {"path": "basement.lane", "label": "直線坡道車道", "kind": "choice", "note": "空白＝單車道", "options": [["單車道", "single"], ["雙車道", "double"]], "required": false}], "核心機電": [{"path": "mepSurvey.askedOn", "label": "詢問日期", "kind": "date", "note": "例：2026-11-25（排核心前要先問）", "options": null, "required": false}, {"path": "mepSurvey.hvac", "label": "空調系統", "kind": "choice", "note": "", "options": [["VRV 多聯變頻", "vrv"], ["冰水主機＋每層空調箱", "chilled"]], "required": false}, {"path": "mepSurvey.generator", "label": "緊急發電機位置", "kind": "choice", "note": "", "options": [["屋頂", "roof"], ["地下室", "basement"]], "required": false}, {"path": "mepSurvey.passengerElevators", "label": "客梯台數", "kind": "int", "note": "不含緊急昇降機", "options": null, "required": false}, {"path": "mepSurvey.passengerDown", "label": "客梯下地下室台數", "kind": "int", "note": "", "options": null, "required": false}, {"path": "mepSurvey.toilets", "label": "廁所", "kind": "text", "note": "位置、做法（文字）", "options": null, "required": false}, {"path": "mepSurvey.drainTransfer", "label": "排水轉管", "kind": "choice", "note": "", "options": [["在 1F 天花板轉管", "1F"], ["不轉管，直通地下", "none"]], "required": false}, {"path": "mepSurvey.note", "label": "備註", "kind": "text", "note": "", "options": null, "required": false}], "參考": [{"path": "reference.aboveFloors", "label": "地上層數", "kind": "int", "note": "實際案例的數字（只拿來比較，不影響排法）", "options": null, "required": false}, {"path": "reference.basementFloors", "label": "地下層數", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.totalFloorAreaM2", "label": "總樓地板 m²（含地下、不含屋突）", "kind": "num", "note": "", "options": null, "required": false}, {"path": "reference.legalCars", "label": "法定汽車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.cars", "label": "實設汽車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.legalMotorcycles", "label": "法定機車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.motorcycles", "label": "實設機車", "kind": "int", "note": "", "options": null, "required": false}, {"path": "reference.note", "label": "備註", "kind": "text", "note": "", "options": null, "required": false}]}, "tables": {"基地座標": {"cols": [{"key": "idx", "label": "點號", "kind": "int", "options": null, "required": false}, {"key": "x", "label": "X m", "kind": "num", "options": null, "required": true}, {"key": "y", "label": "Y m", "kind": "num", "options": null, "required": true}], "note": "依序繞基地一圈（順、逆時針都可），用 DWG 配置圖的公尺座標；點號從 0 開始，邊 i＝點 i → 點 i+1（最後一點接回點 0）"}, "各邊": {"cols": [{"key": "idx", "label": "邊號", "kind": "int", "options": null, "required": false}, {"key": "kind", "label": "種類", "kind": "choice", "options": [["主要面前道路", "主要面前道路"], ["面前道路", "面前道路"], ["計畫道路", "計畫道路"], ["道路", "道路"], ["鄰地境界線", "鄰地境界線"]], "required": true}, {"key": "roadWidthM", "label": "路寬 m", "kind": "num", "options": null, "required": false}, {"key": "groundM", "label": "1F 退縮 m", "kind": "num", "options": null, "required": true}, {"key": "arcade", "label": "騎樓", "kind": "bool", "options": [["是", true], ["否", false]], "required": false}, {"key": "upperM", "label": "2F 以上退縮 m", "kind": "num", "options": null, "required": false}, {"key": "basementMode", "label": "地下室", "kind": "choice", "options": [["貼地界線", "boundary"], ["同地面層", "sameAsGround"], ["退縮（填右邊距離）", "setback"]], "required": true}, {"key": "basementM", "label": "地下室退縮 m", "kind": "num", "options": null, "required": false}, {"key": "t1a", "label": "加退起算高度 m", "kind": "num", "options": null, "required": false}, {"key": "t1d", "label": "加退 m", "kind": "num", "options": null, "required": false}, {"key": "t2a", "label": "第二段起算高度 m", "kind": "num", "options": null, "required": false}, {"key": "t2d", "label": "加退 m", "kind": "num", "options": null, "required": false}], "note": "每條邊一列，邊號和「基地座標」對應。有騎樓時 2F 以上退縮一定要填；沒騎樓時 2F 以上空白＝同 1F。依高度加退（高度比、斜線）沒有就空白"}, "地籍": {"cols": [{"key": "section", "label": "地段", "kind": "text", "options": null, "required": false}, {"key": "number", "label": "地號", "kind": "text", "options": null, "required": true}, {"key": "areaM2", "label": "登記面積 m²", "kind": "num", "options": null, "required": true}, {"key": "zone", "label": "使用分區（地目）", "kind": "text", "options": null, "required": false}, {"key": "coverageRatio", "label": "建蔽率", "kind": "pct", "options": null, "required": true}, {"key": "floorAreaRatio", "label": "容積率", "kind": "pct", "options": null, "required": true}, {"key": "excavationRatio", "label": "開挖率", "kind": "pct", "options": null, "required": false}, {"key": "allowedUses", "label": "允許用途", "kind": "list", "options": null, "required": false}, {"key": "maxHeightM", "label": "高度上限 m", "kind": "num", "options": null, "required": false}], "note": "每筆地號一列，以謄本為準。允許用途用「、」分開，例：辦公、住宅"}, "容積獎勵": {"cols": [{"key": "name", "label": "名稱", "kind": "text", "options": null, "required": true}, {"key": "ratio", "label": "比例", "kind": "pct", "options": null, "required": false}, {"key": "addM2", "label": "定額 m²", "kind": "num", "options": null, "required": false}], "note": "每一項獎勵一列（危老、都更、綠建築…），比例＝基準容積的百分比"}, "汽車級距": {"cols": [{"key": "uptoM2", "label": "樓地板到 m²", "kind": "num", "options": null, "required": false}, {"key": "perM2", "label": "每幾 m² 一輛", "kind": "num", "options": null, "required": true}], "note": "照地方土管填；最後一級的「樓地板到」空白＝以上全部。整張表空白＝建築技術規則第 59 條第一類"}, "機車級距": {"cols": [{"key": "uptoM2", "label": "樓地板到 m²", "kind": "num", "options": null, "required": false}, {"key": "perM2", "label": "每幾 m² 一輛", "kind": "num", "options": null, "required": true}], "note": "照地方土管填；整張表空白＝不算機車"}}, "survey": [["arcade", "騎樓"], ["front", "前院退縮"], ["rear", "後院退縮"], ["side", "側院退縮"], ["all", "各向退縮"]], "basementModes": [["貼地界線", "boundary"], ["同地面層", "sameAsGround"], ["退縮（填右邊距離）", "setback"]]}</script>
+<script src="./advice.js?v=20261230-advice1"></script>
 <script>
 (function () {
 'use strict';
@@ -272,6 +280,7 @@ function buildSpec(st) {
     for (const [a, b] of [['t1a', 't1d'], ['t2a', 't2d']]) {
       const ta = conv(e[a], 'num', null, `${w} 加退高度`, errs, t(a)), tb = conv(e[b], 'num', null, `${w} 加退`, errs, t(b));
       if (ta !== undefined && tb !== undefined) tiers.push({ aboveM: ta, addM: tb });
+      else if (blank(e[a]) !== blank(e[b])) push(`依高度加退只填了一半（${blank(e[a]) ? '缺起算高度' : '缺加退距離'}），兩格要一起填或一起空白`, blank(e[a]) ? a : b);
     }
     if (tiers.length) d.tiers = tiers;
     const mode = conv(e.basementMode, 'choice', bOpt, `${w} 地下室`, errs, t('basementMode'));
@@ -525,13 +534,57 @@ function stepOf(e) {
   if (e.sec === 'edges') return 'confirm';
   return ['survey', 'far', 'land'].includes(e.sec) ? 'rules' : 'design';
 }
-function allErrs() {   // 表單原本的檢查，加上「確認基地」這一關的兩條：要有主要面前道路、道路要有路寬
-  const { spec, errs } = buildSpec(state);
+function secOf(target) {   // 欄位 id → 哪一段（stepOf 再換成哪一步）
+  const m = /^(edge|parcel|bonus|sv-|carTiers|motoTiers|siteTools)/.exec(target); if (m) return { edge: 'edges', parcel: 'land', bonus: 'far', 'sv-': 'survey', carTiers: 'park', motoTiers: 'park', siteTools: 'site' }[m[1]];
+  for (const [sec, name] of Object.entries(KV_SECTIONS)) if (SCHEMA.kv[name].some(f => 'kv-' + f.path.replace(/\./g, '_') === target)) return sec;
+  return 'basic';
+}
+function advise(spec) {   // 填寫規則（advice.js）：互相矛盾、算不出來的地方。spec 會略過空白列，這裡把列號換回表單的
+  if (!window.A12Advice || state.pts.length < 3) return [];
+  const rows = (key, cols) => state[key].map((r, i) => (cols.every(c => blank(r[c.key])) ? -1 : i)).filter(i => i >= 0);
+  const live = { parcel: rows('parcels', colsOf('地籍')), bonus: rows('bonuses', colsOf('容積獎勵')), carTiers: rows('carTiers', colsOf('汽車級距')), motoTiers: rows('motoTiers', colsOf('機車級距')) };
+  const back = t => t.replace(/^(parcel|bonus|carTiers|motoTiers)(\d+)-/, (_, k, i) => `${k}${live[k][i] ?? i}-`);
+  let found = []; try { found = window.A12Advice.review(spec); } catch (e) { console.error(e); }   // 規則出錯不能擋住送件
+  return found.map(x => ({ ...x, target: back(x.target), sec: secOf(x.target), msg: x.title,
+    fixes: x.fixes.map(f => ({ ...f, set: f.set.map(c => (c.parcel !== undefined ? { ...c, parcel: live.parcel[c.parcel] ?? c.parcel } : c.tier ? { ...c, row: live[c.tier][c.row] ?? c.row } : c)) })) }));
+}
+function applyFix(set) {   // 一鍵改法：只動這裡列出的欄位
+  const pct = v => pctStr(v);
+  for (const c of set || []) {
+    if (c.kv) {
+      const f = Object.values(SCHEMA.kv).flat().find(x => x.path === c.kv); if (!f) continue;
+      state.kv[c.kv] = c.value === null || c.value === undefined ? '' : f.kind === 'choice' || f.kind === 'bool' ? ((f.options.find(o => o[1] === c.value) || [''])[0]) : f.kind === 'pct' ? pct(c.value) : String(c.value);
+    } else if (c.survey) { const q = state.survey[c.survey] = state.survey[c.survey] || {}; q.ans = c.value === 'none' ? '沒有' : '有'; q.m = c.value === 'none' ? '' : String(c.value); }
+    else if (c.parcel !== undefined) { const p = state.parcels[c.parcel], k = colsOf('地籍').find(x => x.key === c.key); if (p && k) p[c.key] = Array.isArray(c.value) ? c.value.join('、') : k.kind === 'pct' ? pct(c.value) : String(c.value); }
+    else if (c.tier) { const r = (state[c.tier] || [])[c.row]; if (r) r.uptoM2 = ''; }
+    else if (c.basementMax !== undefined) state.edges.forEach((e, i) => { const now = basementNow(e); if (now > c.basementMax) setBasement(e, { setbackM: c.basementMax }); });
+    else if (c.edge !== undefined && state.edges[c.edge]) { const e = state.edges[c.edge]; if (c.key === 'basement') setBasement(e, c.value); else if (c.key === 'arcade') e.arcade = !!c.value; else if (c.key === 'groundM') e.groundM = String(c.value); }
+  }
+  state.isExample = false; touch(); render();
+}
+const modeLabel = v => (SCHEMA.basementModes.find(o => o[1] === v) || [''])[0];
+const basementNow = e => (e.basementMode === modeLabel('sameAsGround') ? numOf(e.groundM) : e.basementMode === modeLabel('setback') ? numOf(e.basementM) : 0);
+function setBasement(e, v) { const word = typeof v === 'string'; e.basementMode = modeLabel(word ? v : 'setback'); e.basementM = word ? '' : String(v.setbackM); }
+function goTarget(target) {   // 跳到要改的那一格並標出來
+  const id = target === 'sendBtn' ? 'submit' : stepOf({ target, sec: secOf(target) }), card = { carTiers: 's-park', motoTiers: 's-park', 'sv-': 's-survey', bonus: 's-far' }[(/^(carTiers|motoTiers|sv-|bonus)/.exec(target) || [])[1]];
+  go(id, target);
+  if (state.step !== id) return;
+  const el = document.getElementById(target), box = el || document.getElementById(card); if (!box) return;
+  box.scrollIntoView({ block: 'center' }); if (el && target !== 'sendBtn') el.classList.add('warn-field');
+}
+function issueList(list) {
+  return h('ul', { class: 'issues' }, list.map(x => h('li', { class: 'is-' + x.level }, h('b', { text: x.title }), h('p', { text: x.why }),
+    h('div', { class: 'do' }, x.fixes.map(f => h('button', { type: 'button', class: 'small', 'data-fix': x.id, onclick: () => { applyFix(f.set); flash('已改好：' + f.label); } }, f.label)),
+      h('button', { type: 'button', class: 'small ghost', onclick: () => goTarget(x.target) }, x.fixes.length ? '自己改' : '去改這一格')))));
+}
+function allErrs() {   // 表單原本的檢查，加上「確認基地」這一關的兩條：要有主要面前道路、道路要有路寬；再加填寫規則（advice.js）
+  const { spec, errs } = buildSpec(state), found = advise(spec);
+  for (const x of found) if (x.level === 'stop' && !errs.some(e => e.target === x.target)) errs.push(x);
   if (state.pts.length >= 3) {
     if (!state.edges.some(e => e.kind === '主要面前道路')) errs.push({ msg: '各邊：要有一條「主要面前道路」', target: 'edge0-kind', sec: 'edges' });
     state.edges.forEach((e, i) => { if (/道路/.test(e.kind || '') && blank(e.roadWidthM)) errs.push({ msg: `各邊・邊 ${i}：道路要填路寬`, target: `edge${i}-roadWidthM`, sec: 'edges' }); });
   }
-  return { spec, errs };
+  return { spec, errs, warns: found.filter(x => x.level === 'conflict'), notes: found.filter(x => x.level === 'note') };
 }
 const errsIn = (errs, id) => errs.filter(e => id === 'confirm' ? ['pick', 'confirm'].includes(stepOf(e)) : stepOf(e) === id);
 const locked = id => (id === 'confirm' && state.pts.length < 3) || (stepIx(id) >= 2 && !state.siteOk);
@@ -633,7 +686,7 @@ function held() {   // 上傳了截圖卻沒按「用這個基地」：往下走
 const toTool = m => { const f = document.getElementById('toolFrame'); if (toolWin && f && f.contentWindow === toolWin) toolWin.postMessage(m, location.origin); };
 function toolFrame() {
   toolPending = toolReading = false;
-  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261230-nlsc4', start: pickMode === 'map' ? 'map' : 'file' });
+  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261230-advice1', start: pickMode === 'map' ? 'map' : 'file' });
   const f = h('iframe', { class: 'tool', id: 'toolFrame', title: '基地與地籍', src: 'site-parcels.html?' + q });
   f.addEventListener('load', () => {   // 同網域：高度跟著內容，不要兩層捲軸
     toolWin = f.contentWindow; toTool({ type: 'a12:panel-state', available: panelOn });
@@ -839,23 +892,26 @@ function submitStep() {
   c.append(h('details', {}, h('summary', { text: '看程式會收到的 site.json' }), h('pre', { class: 'json', id: 'jsonPre' })));
   return [c];
 }
-function reviewRows(errs) {
+function reviewRows(errs, warns) {
   const ps = state.parcels.filter(p => !blank(p.number)), k = calcFar(), kv = p => blank(state.kv[p]) ? '' : state.kv[p];
   const zones = [...new Set(ps.map(p => String(p.zone || '').trim()).filter(Boolean))], park = [kv('basement.layout'), kv('basement.b1Use') && 'B1 ' + kv('basement.b1Use'), state.carTiers.length ? `汽車級距 ${state.carTiers.length} 級` : ''].filter(Boolean);
   return [['confirm', '基地', `${ps.length} 筆地號，登記 ${fmt(k.A, 2)} m²；${roadText()}`],
     ['rules', '分區與退縮', `${zones.join('、') || '沒填分區'}；建築面積上限 ${fmt(k.B, 1)} m²，允建總容積 ${fmt(k.allow, 1)} m²`],
     ['design', '設計條件', `${kv('name') || '（沒有名稱）'}；${park.join('、') || '停車用程式預設'}`]].map(([id, t, v]) => {
-    const n = errsIn(errs, id).length;
-    return h('div', { class: 'rv' + (n ? ' bad' : '') }, h('span', { class: 'mark', text: n ? '！' : '✓' }), h('div', {}, h('b', { text: t }), h('div', { class: 'note', text: n ? `還有 ${n} 項要填` : v })), h('button', { type: 'button', class: 'small', onclick: () => { if (n) tried.add(id); go(id); } }, n ? '去補' : '修改'));
+    const n = errsIn(errs, id).length, w = errsIn(warns, id).length;
+    return h('div', { class: 'rv' + (n || w ? ' bad' : '') }, h('span', { class: 'mark', text: n || w ? '！' : '✓' }), h('div', {}, h('b', { text: t }), h('div', { class: 'note', text: n ? `還有 ${n} 項要補或要改` : w ? `有 ${w} 個地方會不合格，看下面怎麼改` : v })), h('button', { type: 'button', class: 'small', onclick: () => { if (n) tried.add(id); go(id); } }, n ? '去補' : '修改'));
   });
 }
 function roadText() { const m = state.edges.filter(e => e.kind === '主要面前道路').map(e => `${e.roadWidthM || '?'} m`), o = state.edges.filter(e => /道路/.test(e.kind || '') && e.kind !== '主要面前道路').length; return `主要道路 ${m.join('、') || '未指定'}` + (o ? `，另 ${o} 邊臨路` : ''); }
+let stepKey = '', sendKey = null;   // stepKey：內容沒變就不重畫；sendKey：按過一次「開始排平面」、已經看過的那些矛盾
 function refresh() {
-  const { spec, errs } = allErrs(), id = state.step;
+  const { spec, errs, warns, notes } = allErrs(), id = state.step;
   lastSpec = errs.length || !state.siteOk ? null : spec;
-  document.querySelectorAll('.bad-field').forEach(e => e.classList.remove('bad-field'));
+  document.querySelectorAll('.bad-field, .warn-field').forEach(e => e.classList.remove('bad-field', 'warn-field'));
   const mine = errsIn(errs, id), show = tried.has(id);
   if (show) for (const e of mine) { const el = document.getElementById(e.target); if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT')) el.classList.add('bad-field'); }
+  const clash = errsIn(warns, id);
+  for (const x of clash) for (const t of [x.target, ...(x.also || [])]) { const el = document.getElementById(t); if (el && !el.disabled) el.classList.add('warn-field'); }
   for (const [k] of STEPS) {
     const a = document.getElementById('nav-' + k); if (!a) continue;
     const lock = locked(k), bad = k !== 'submit' && errsIn(errs, k).length > 0;
@@ -864,7 +920,15 @@ function refresh() {
     a.classList.toggle('err', !lock && bad && tried.has(k));
   }
   const se = document.getElementById('stepErrs');
-  if (se) se.replaceChildren(...(show && mine.length && id !== 'submit' ? [h('p', { class: 's-FAIL', style: 'margin:0', text: id === 'confirm' ? `還有 ${mine.length} 項，補完才能確認基地：` : `這一步還有 ${mine.length} 項必填（可以先往下，送出前補齊）：` }), errList(mine)] : []));
+  if (se) {
+    const open = show && mine.length && id !== 'submit', key = JSON.stringify([id, open ? mine.map(e => e.msg) : 0, id === 'submit' ? 0 : clash]);
+    if (key !== stepKey || !se.childElementCount) {
+      stepKey = key;
+      const plain = mine.filter(e => !e.why), rich = mine.filter(e => e.why);
+      se.replaceChildren(...(open ? [h('p', { class: 's-FAIL', style: 'margin:0', text: id === 'confirm' ? `還有 ${mine.length} 項，補完才能確認基地：` : `這一步還有 ${mine.length} 項要補或要改（可以先往下，送出前處理好）：` }), plain.length ? errList(plain) : null, rich.length ? issueList(rich) : null] : []).filter(Boolean),
+        ...(clash.length && id !== 'submit' ? [h('p', { class: 'issues-h', text: `這一步有 ${clash.length} 個地方互相矛盾，照這樣算會不合格：` }), issueList(clash)] : []));
+    }
+  }
   const nb = document.getElementById('nextBtn'); if (nb) nb.hidden = id === 'pick' && state.pts.length < 3;
   const ar = siteAreaCheck(), sf = document.getElementById('siteFacts');
   if (sf) {
@@ -875,17 +939,21 @@ function refresh() {
   }
   const bar = document.getElementById('barFacts');
   if (bar) { const k = calcFar(); bar.replaceChildren(fact('基地面積（登記）', fmt(k.A, 2) + ' m²'), fact('臨路', roadText()), fact('建築面積上限', Number.isFinite(k.B) ? fmt(k.B, 1) + ' m²' : '—'), fact('允建總容積', Number.isFinite(k.allow) ? fmt(k.allow, 1) + ' m²' + (k.capped ? '（到上限）' : '') : '—')); }
-  const rv = document.getElementById('review'); if (rv) rv.replaceChildren(...reviewRows(errs));
+  const rv = document.getElementById('review'); if (rv) rv.replaceChildren(...reviewRows(errs, warns));
   const box = document.getElementById('checkBox');
   if (box) {
     box.replaceChildren();
-    if (!errs.length) box.append(h('p', { class: 'okline', text: state.isExample ? '格式都對（目前是範例資料）。' : '格式都對，可以送出。' }));
-    else box.append(h('p', { text: `還有 ${errs.length} 個地方要處理：` }), errList(errs));
+    const plain = errs.filter(e => !e.why), rich = errs.filter(e => e.why);
+    if (errs.length) box.append(h('p', { class: 'issues-h', text: `還有 ${errs.length} 個地方要先處理，才能送出：` }), ...[plain.length ? errList(plain) : null, rich.length ? issueList(rich) : null].filter(Boolean));
+    else if (!warns.length) box.append(h('p', { class: 'okline', text: state.isExample ? '填寫都沒問題（目前是範例資料）。' : '填寫沒有錯誤或矛盾，可以送出。' }));
+    if (warns.length) box.append(h('p', { class: 'issues-h', text: `有 ${warns.length} 個地方照這樣算會不合格，請先改：` }), issueList(warns));
+    if (notes.length) box.append(h('details', { open: errs.length || warns.length ? null : true }, h('summary', { text: `提醒 ${notes.length} 項（不影響送出）` }), issueList(notes)));
   }
   const pre = document.getElementById('jsonPre'); if (pre) pre.textContent = JSON.stringify(spec, null, 2);
-  const sb = document.getElementById('sendBtn'); if (sb) sb.disabled = !lastSpec || (!db && !EMBED) || embedBusy;
+  const sb = document.getElementById('sendBtn'); if (sb) { sb.disabled = !lastSpec || (!db && !EMBED) || embedBusy; if (sendKey !== warnKey(warns)) sendKey = null; sb.textContent = warns.length && sendKey !== null ? `不改，仍要送出（${warns.length} 項會不合格）` : '開始排平面'; }
   const dl = document.getElementById('dlBtn'); if (dl) dl.disabled = !lastSpec;
 }
+const warnKey = warns => JSON.stringify(warns.map(x => [x.id, x.why]));
 function errList(list) { return h('ul', { class: 'errs' }, list.slice(0, 40).map(e => h('li', {}, h('a', { href: '#' + e.target, onclick: ev => { ev.preventDefault(); goErr(e); } }, e.msg)))); }
 let embedBusy = false;
 function sendToHost() {   // 上層頁面負責登入、送出與排隊；這裡只交出 site.json，等它回覆
@@ -899,7 +967,11 @@ function sendToHost() {   // 上層頁面負責登入、送出與排隊；這裡
   window.parent.postMessage({ type: 'a12:submit', id, spec: lastSpec, example: !!state.isExample }, location.origin);
 }
 async function send() {
-  const msg = document.getElementById('sendMsg');
+  const msg = document.getElementById('sendMsg'), { warns } = allErrs();
+  if (lastSpec && warns.length && sendKey !== warnKey(warns)) {   // 會不合格的先提醒一次；看過還是要送就再按一次
+    sendKey = warnKey(warns); refresh(); msg.textContent = `還沒送出：上面有 ${warns.length} 個地方照這樣算會不合格。改好再送；真的要照這樣算，請再按一次。`;
+    document.querySelector('#checkBox .issues').scrollIntoView({ block: 'center' }); return;
+  }
   if (lastSpec && EMBED && !embedBusy) return sendToHost();
   if (!lastSpec || !db) return;
   const btn = document.getElementById('sendBtn'); btn.disabled = true;
@@ -978,11 +1050,13 @@ if (EMBED) {   // 上層頁面從「我的 A12 任務」帶回之前送出的資
     if (['a12:panel-state', 'a12:panel-progress', 'a12:panel-result'].includes(ev.data.type)) toTool(ev.data);
   });
   window.addEventListener('message', ev => {
-    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || ev.data.type !== 'a12:load') return;
+    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data || !['a12:load', 'a12:goto'].includes(ev.data.type)) return;
+    const land = () => { if (Array.isArray(ev.data.set) && ev.data.set.length) applyFix(ev.data.set); if (typeof ev.data.focus === 'string') goTarget(ev.data.focus); if (ev.data.note) flash(String(ev.data.note)); };
+    if (ev.data.type === 'a12:goto') { land(); return; }
     const from = ev.data.from === 'map' ? 'map' : '';   // map：地圖選的基地，設計條件沿用，接著填條件
     try {
       const r = loadSpec(ev.data.spec, !!from);
-      if (!from) flash('已帶入之前送出的資料。');
+      if (!from) { flash('已帶入之前送出的資料。'); land(); }
       else { flash('已帶入地圖選的基地。'); window.parent.postMessage({ type: 'a12:loaded', from, step: r.step, errors: r.errors }, location.origin); }
     } catch (e) {
       siteMsg('帶入失敗：資料格式不符。');
