@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const source = read('a12-v2/nlsc-shot.js'), page = read('a12-v2/site-parcels.html'), mapSource = read('a12-v2/parcel-map.js');
 const load = text => import('data:text/javascript;charset=utf-8,' + encodeURIComponent(text));
-const N = await load(source + '\nexport { GLYPH as TEST_GLYPH };'), P = await load(mapSource);
+const N = await load(source + '\nexport { GLYPH as TEST_GLYPH, WIDE as TEST_WIDE };'), P = await load(mapSource);
 const BW = 1792, BH = 1280, X0 = 520, Y0 = 380, CW = 760, CH = 480;   // base map, and the part of it that the window shows
 
 function base(seed = 7) {   // blocks of buildings, roads and dark door numbers
@@ -20,11 +20,12 @@ function base(seed = 7) {   // blocks of buildings, roads and dark door numbers
 const B = base(), A = 0.12, turn = ([x, y]) => [X0 + 90 + x * Math.cos(A) - y * Math.sin(A), Y0 + 50 + x * Math.sin(A) + y * Math.cos(A)];
 const XS = [0, 74, 150, 222, 301, 380, 452, 560], YS = [0, 58, 121, 180, 262], NOS = {}; for (let r = 0; r < 4; r++) for (let c = 0; c < 7; c++) NOS[`${r},${c}`] = c % 3 === 2 ? `${370 + 7 * r + c}-${r + 1}` : String(1370 + 7 * r + c);
 const LINES = [...YS.map(y => [[0, y], [560, y]]), ...XS.map(x => [[x, 0], [x, 262]]), [[-200, 121], [0, 121]]].map(l => l.map(turn));   // the last one runs out of the window: what touches the edge is not offered
-function overlay(lines = LINES, nos = Object.entries(NOS).map(([k, no]) => { const [r, c] = k.split(',').map(Number); return [no, ...turn([(XS[c] + XS[c + 1]) / 2, (YS[r] + YS[r + 1]) / 2])]; })) {   // how much magenta covers each base pixel
+function overlay(lines = LINES, nos = Object.entries(NOS).map(([k, no]) => { const [r, c] = k.split(',').map(Number); return [no, ...turn([(XS[c] + XS[c + 1]) / 2, (YS[r] + YS[r + 1]) / 2])]; }), big = false) {   // how much magenta covers each base pixel
   const a = new Float32Array(BW * BH);
   for (const [p, q] of lines) { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L; for (let y = Math.max(0, Math.floor(Math.min(p[1], q[1]) - 2)); y <= Math.min(BH - 1, Math.max(p[1], q[1]) + 2); y++) for (let x = Math.max(0, Math.floor(Math.min(p[0], q[0]) - 2)); x <= Math.min(BW - 1, Math.max(p[0], q[0]) + 2); x++) { const dx = x + 0.5 - p[0], dy = y + 0.5 - p[1], t = dx * ux + dy * uy, e = Math.abs(dx * uy - dy * ux); if (t < -0.5 || t > L + 0.5) continue; a[y * BW + x] = Math.max(a[y * BW + x], Math.min(1, 1.1 - e)); } }
-  for (const [no, x, y] of nos) { const wide = [...no].reduce((s, ch) => s + (ch === '-' ? 3 : 5), 0); let at = Math.round((x - wide / 2) * 4) / 4; const top = Math.round(y) - 5;
-    for (const ch of no) { const g = N.TEST_GLYPH[ch === '-' ? 10 : Number(ch)], w = ch === '-' ? 12 : 20; for (let j = 0; j < 28; j++) for (let i = 0; i < w; i++) { const u = Math.floor(at + i / 4), v = top + 1 + (j >> 2); a[v * BW + u] = Math.min(1, a[v * BW + u] + parseInt(g[j * w + i], 16) / 240); } at += ch === '-' ? 3 : 5; } }
+  const D = big ? 6 : 5, rows = big ? 32 : 28, drop = big ? 2 : 0;   // the site writes its numbers in two widths, depending on the county
+  for (const [no, x, y] of nos) { const wide = [...no].reduce((s, ch) => s + (ch === '-' ? 3 : D), 0); let at = Math.round((x - wide / 2) * 4) / 4; const top = Math.round(y) - 5;
+    for (const ch of no) { const g = (big ? N.TEST_WIDE : N.TEST_GLYPH)[ch === '-' ? 10 : Number(ch)], w = ch === '-' ? 12 : 4 * D; for (let j = 0; j < rows; j++) for (let i = 0; i < w; i++) { const u = Math.floor(at + i / 4), v = top + 1 + ((j + drop) >> 2); a[v * BW + u] = Math.min(1, a[v * BW + u] + parseInt(g[j * w + i], 16) / 240); } at += ch === '-' ? 3 : D; } }
   return a;
 }
 function shot(a, zoom = 1, src = B) {   // what the screen shows, at this screen scale
@@ -44,7 +45,7 @@ function parcels(cap, hint = 1, src = B) { const T = N.locate(cap, src, hint); a
 const cell = (list, r, c) => { const [x, y] = turn([(XS[c] + XS[c + 1]) / 2 + 9, (YS[r] + YS[r + 1]) / 2 + 9]); return list.filter(p => P.inRing(x, y, p.at)); };
 const full = overlay();
 
-for (const [name, make, hint, zoom, soft, least] of [['a screenshot at 100 %', () => shot(full), 1, 1, false, 18], ['a screenshot at 150 %, guessed as 100 %', () => shot(full, 1.5), 1, 1.5, false, 18], ['a shared tab (half the colour)', () => half(shot(full)), 1, 1, true, 9], ['a shared tab at 150 %', () => half(shot(full, 1.5)), 1.5, 1.5, true, 9]])
+for (const [name, make, hint, zoom, soft, least] of [['a screenshot at 100 %', () => shot(full), 1, 1, false, 18], ['a screenshot at 150 %, guessed as 100 %', () => shot(full, 1.5), 1, 1.5, false, 18], ['a shared tab (half the colour)', () => half(shot(full)), 1, 1, true, 9], ['a shared tab at 150 %', () => half(shot(full, 1.5)), 1.5, 1.5, true, 9], ['the wide numbers of 新北 and 基隆', () => shot(overlay(LINES, undefined, true)), 1, 1, false, 18], ['the wide numbers in a shared tab at 150 %', () => half(shot(overlay(LINES, undefined, true), 1.5)), 1.5, 1.5, true, 9]])
   test(`${name}: every parcel in its place, neighbours share their corners, a number is right or blank`, () => {
     const { T, list, soft: mended } = parcels(make(), hint); assert.equal(mended, soft);
     assert.ok(Math.abs(T.k * zoom - 1) < 0.002, 'scale ' + T.k); assert.ok(Math.hypot(T.ox - X0, T.oy - Y0) < 0.5, `place ${T.ox},${T.oy}`);
@@ -91,6 +92,35 @@ test('the numbers of two neighbours are not joined into one', () => {
   assert.ok(['', '12'].includes(l) && ['', '34'].includes(r), `${l} | ${r}`);
   const near = parcels(shot(overlay(LINES, [['12', x - 3.5, y], ['34-5', x + 10.5, y]]))).list, n = [under(near, 190, 75).read().no, under(near, 250, 75).read().no]; assert.ok(['', '12'].includes(n[0]) && ['', '34-5'].includes(n[1]), n.join(' | '));
 });
+test('a last digit that lies on the boundary line: blank, never the number without it', () => {   // found in 三重: 401, its 「1」 on the line to the right, was read as 40
+  const c = Math.round(turn([222, 29])[0]) + 0.5, [, y] = turn([222, 29]), upright = [0, 58].map(v => turn([(c - X0 - 90 + v * Math.sin(A)) / Math.cos(A), v]));   // one boundary straight up, between two pixels, where the line and the 「1」 cover each other
+  const lines = LINES.slice(0, 5).concat(XS.map(x => [[x, 58], [x, 262]].map(turn)), XS.filter(x => x !== 222).map(x => [[x, 0], [x, 58]].map(turn)), [upright], [LINES.at(-1)]);
+  const read = (no, at, big) => parcels(shot(overlay(lines, [[no, at, y]], big), 1.5), 1.5).list.filter(p => P.inRing(c - 30, y + 8, p.at))[0].read().no;
+  for (const [no, big, slip] of [['401', true, -0.25], ['401', true, 0], ['371', false, 0.25], ['371', false, 0.5]]) {
+    const D = big ? 6 : 5, at = c - D / 2 - 3.4 + slip; assert.ok(['', no].includes(read(no, at, big)), `${no} ${slip}`); assert.equal(read(no.slice(0, 2), at - D / 2, big), no.slice(0, 2), 'without the hidden digit the same place is read');
+  }
+});
+test('a last digit on a boundary line that turns away beside the number: blank, never the number without it', () => {
+  for (const [big, bend] of [[false, 9], [true, 13]]) {
+    const D = big ? 6 : 5, lines = LINES.slice(), nos = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 7; c++) { const n = r * 7 + c, up = n % 2 ? 1 : -1, no = ['401', '371', '1241', '221'][n % 4], [x, y] = turn([(XS[c] + XS[c + 1]) / 2 + 8, (YS[r] + YS[r + 1]) / 2]), at = [x, y + up * (bend - 5)]; lines.push([[x, at[1] - up * 42], at], [at, [x + 44, at[1] + up * (n % 3) * 12]]); nos.push([no, x - 1.5 + n / 9 - (no.length - 1) * D / 2, y]); }
+    const { list } = parcels(shot(overlay(lines, nos, big))); for (const [no, x, y] of nos) for (const p of list) if (!p.open && P.inRing(x, y, p.at)) assert.ok(['', no].includes(p.read().no), `${no} read as ${p.read().no}`);
+  }
+});
+test('the notice of the site left open: the darkened picture is refused with that reason', () => {
+  const cap = shot(full); for (let i = 0; i < cap.data.length; i++) if (i % 4 !== 3) cap.data[i] *= 0.8;
+  const { T, list } = parcels(cap); assert.ok(cap.dim); assert.equal(N.refuse(T, list, cap.dim), 'cover'); assert.equal(N.refuse(T, [{ open: true }], false), '', 'a bright picture is never blamed on the notice'); const plain = shot(full); parcels(plain); assert.equal(plain.dim, false); assert.equal(N.refuse(null), 'place'); assert.equal(N.refuse({ k: 2 }), 'small'); assert.equal(N.refuse(T, []), 'lines'); assert.equal(N.refuse(T, [{ open: true }, { open: false }]), '');
+  for (const k of ['place', 'small', 'lines', 'cover', 'base', 'island', 'where']) assert.match(page, new RegExp(`\\b${k}: '[^']+。'`), `the page explains ${k}`); assert.match(page, /cover: '[^']*提醒視窗/);
+});
+test('the red pin of the site over a boundary: the parcels under it stay complete, another cover of that size does not', () => {   // found at 新莊: the two parcels under the pin could not be tapped
+  const [px, py] = turn([222, 90]).map(Math.round), no = overlay(LINES, []), see = (red, big = 1) => {   // the pin lies over the map, and a line shows through it: green goes down, red and blue stay
+    const cap = shot(no); for (let j = 0; j < 34 * big; j++) for (let i = -10 * big; i < 10 * big; i++) { const v = j / big, r = v < 12 ? 9.7 * Math.min(1, Math.sqrt(Math.max(0, 1 - ((v - 10) / 10.2) ** 2)) + 0.02) : 9.7 * (1 - (v - 12) / 23); if (Math.abs(i / big + 0.5) >= r) continue; const x = px + i, y = py - 17 * big + j, p = 4 * ((y - Y0) * CW + x - X0), a = no[y * BW + x]; for (let c = 0; c < 3; c++) cap.data[p + c] = c === 1 ? red[1] * (1 - 0.6 * a) : red[c]; } return parcels(cap).list; };
+  const list = see([238, 94, 102]), a = under(list, 186, 90), b = under(list, 262, 90); assert.notEqual(a, b); assert.ok(!a.open && !b.open, 'complete under the pin'); assert.ok(Math.abs(area(a.at) / (72 * 63) - 1) < 0.03 && Math.abs(area(b.at) / (79 * 63) - 1) < 0.03, `${area(a.at)} ${area(b.at)}`);
+  assert.ok(see([40, 60, 110]).filter(p => P.inRing(...turn([186, 90]), p.at)).every(p => p.open), 'a dark thing of the same shape is a cover'); assert.ok(see([238, 94, 102], 2).filter(p => P.inRing(...turn([186, 90]), p.at)).every(p => p.open), 'a red thing twice as large is a cover');
+});
+test('two numbers in one parcel, seen by only one of the two letter shapes: the warning stays', async () => {
+  const M = await load(source.replace('function readFace(S, rings, F) {', 'function readFace(S, rings, F) { return S.say[FACES.indexOf(F)];') + '\nexport { readIn };'), r = (no, base, more = false) => ({ no, more, seen: [{ base }] });
+  assert.deepEqual(['no', 'more'].map(k => M.readIn({ say: [r('', 0.85, true), r('371', 0.99)] }, [])[k]), ['371', true]); assert.equal(M.readIn({ say: [r('371', 0.95), r('372', 0.99)] }, []).no, ''); assert.deepEqual(['no', 'more'].map(k => M.readIn({ say: [r('371', 0.95), r('', 0.6)] }, [])[k]), ['371', false]);
+});
 test('a parcel of 4 m by 4 m that touches no other line: the parcel around it carries a warning', () => {
   const Q = [[498, 212], [514, 212], [514, 228], [498, 228]].map(turn), { list } = parcels(shot(overlay(LINES.concat(Q.map((q, i) => [q, Q[(i + 1) % 4]])), []))), out = under(list, 464, 190); assert.ok(out.open || out.rings.length === 2);
 });
@@ -112,6 +142,6 @@ test('the link opens the public site at this place, and nothing but the free bas
 test('the page: every county is either open data or brought back, and the picture way is offered in both', () => {
   const all = [...Object.keys(P.COUNTIES), ...Object.keys(P.PLACES)]; assert.equal(all.length, 19); assert.equal(new Set(all).size, 19);
   assert.ok(page.includes(`{ label: '從國土測繪中心帶回' }, ['${Object.keys(P.PLACES).join("', '")}'].map(opt)`)); for (const at of Object.values(P.PLACES)) assert.ok(at[0] > 120 && at[0] < 122 && at[1] > 22 && at[1] < 25.3);
-  assert.match(mapSource, /的地籍線要從國土測繪中心的網站帶回來/); assert.match(mapSource, /if \(p\.open\) return say\(/); assert.match(mapSource, /if \(r\.more\) return say\(/);
+  assert.match(mapSource, /這裡還沒有\$\{c\}的地籍線：先按上面的「① 開地籍圖」/); assert.match(mapSource, /if \(p\.open\) return say\(/); assert.match(mapSource, /if \(r\.more\) return say\(/);
   const raw = readFileSync(new URL('../a12-v2/site-parcels.html', import.meta.url), 'utf8'), crlf = raw.split('\r\n').length - 1; assert.ok(crlf === 0 || crlf === raw.split('\n').length - 1, 'one kind of line ending');
 });

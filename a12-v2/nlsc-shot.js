@@ -141,8 +141,9 @@ export function clear(cap, base, T) {
     const l = a[k] * Math.max(0, Math.min(1, (C / (A || 1) - 0.12) * 5)), d = Math.min(1, 2 * c[k]); m[k] = 255 * Math.max(l, dim[k] * d); ink[k] = 255 * Math.max(l, fine[k] * d); if (l > 0.8) full.push(c[k]);
   }
   for (const o of [m, ink]) { for (let x = 0; x < W; x++) { o[x] = o[W + x]; o[n - W + x] = o[n - 2 * W + x]; } for (let y = 0; y < H; y++) { o[y * W] = o[y * W + 1]; o[y * W + W - 1] = o[y * W + W - 2]; } }
+  const far = []; for (let k = 0; k < n; k += 97) if (Lb[k] >= 0 && c[k] < 0.08) far.push(Lc[k] - Lb[k]);
   full.sort((p, q) => p - q); const keen = full.length > 0 && full[full.length >> 1] > 0.7;   // 直接截圖：顏色沒有減半，照原本的顏色就很準
-  return { ...(keen ? { m: null, ink: null } : { m, ink }), look: { Lb, Lc, c } };
+  return { ...(keen ? { m: null, ink: null } : { m, ink }), look: { Lb, Lc, c }, dim: far.length > 0 && far.sort((p, q) => p - q)[far.length >> 1] < -30 };   // dim：整張比底圖暗一截
 }
 export function pinkMap(cap, q, ink) {   // 每個像素有多像純洋紅（0–255），放大 q 倍
   const { data, W, H } = cap, own = ink ? cap.ink : cap.m, m = own || new Float32Array(W * H); if (!own) for (let i = 0, p = 0; i < W * H; i++, p += 4) m[i] = Math.max(0, Math.min(data[p], data[p + 2]) - data[p + 1]);
@@ -207,6 +208,13 @@ function thin(mask, w, h) {   // 細化成一個像素寬，用來找線頭
   for (let go = true; go;) { go = false; for (const odd of [0, 1]) { const kill = []; for (const i of list) { if (!m[i]) continue; const a = [m[i - w], m[i - w + 1], m[i + 1], m[i + w + 1], m[i + w], m[i + w - 1], m[i - 1], m[i - w - 1]]; let b = 0, t = 0; for (let k = 0; k < 8; k++) { b += a[k]; if (!a[k] && a[(k + 1) % 8]) t++; } if (b < 2 || b > 6 || t !== 1) continue; if (odd ? (a[0] && a[2] && a[6]) || (a[0] && a[4] && a[6]) : (a[0] && a[2] && a[4]) || (a[2] && a[4] && a[6])) continue; kill.push(i); } for (const i of kill) m[i] = 0; if (kill.length) go = true; } list = list.filter(i => m[i]); }
   return { m, list };
 }
+// 網站定位的紅色圖釘（約 19×34 個底圖像素），回傳每一個的外框。地籍線畫在圖釘上層、看得到，但和底圖比對時要略過，不然圖釘下面那一筆會被當成「蓋住了」
+function pins({ data, W, H }, k) {
+  const red = (x, y) => { const p = 4 * (y * W + x); return data[p] > 200 && data[p] - data[p + 1] > 90 && data[p] - data[p + 2] > 90 && data[p + 2] > 60; }, seen = new Uint8Array(W * H), out = [];
+  for (let i = 0; i < W * H; i++) { if (seen[i] || !red(i % W, (i / W) | 0)) continue; const q = [i]; seen[i] = 1; let x0 = W, x1 = 0, y0 = H, y1 = 0; for (let a = 0; a < q.length; a++) { const x = q[a] % W, y = (q[a] / W) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const [e, f] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = x + e, v = y + f, j = v * W + u; if (u >= 0 && v >= 0 && u < W && v < H && !seen[j] && red(u, v)) { seen[j] = 1; q.push(j); } } }
+    const w = (x1 - x0 + 1) * k, h = (y1 - y0 + 1) * k, tip = q.filter(j => ((j / W) | 0) > y1 - 0.12 * (y1 - y0)).map(j => j % W); if (w > 16 && w < 24 && h > 30 && h < 39 && Math.max(...tip) - Math.min(...tip) < 0.4 * (x1 - x0) && q.length * k * k > 0.4 * w * h) out.push([x0, y0, x1 + 1, y1 + 1]); }
+  return out;
+}
 function joinEnds({ pink, line }, w, h, s) {   // 截角、圓弧、小轉折比 L 短：從線頭沿著洋紅走，接到別的地籍線或別的線頭。地號的字接在線中間，不會被當成線
   const near = i => [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1], n = w * h;
   for (let round = 0; round < 3; round++) {
@@ -264,7 +272,8 @@ function meet(lines, p, far) {   // 幾條線最接近的共同點；線幾乎�
   if (!lines.length) return p;
   const l = lines.reduce((m, o) => o.len > m.len ? o : m), t = (p[0] - l.x) * l.dx + (p[1] - l.y) * l.dy, x = l.x + l.dx * t, y = l.y + l.dy * t; return Math.hypot(x - p[0], y - p[1]) <= far ? [x, y] : p;
 }
-// ---------- 讀地號：網站的地號固定是 9 像素高的同一種字。字形放大四倍，每格一個十六進位字的濃淡（數字 20×28，「-」12×28） ----------
+// ---------- 讀地號：網站的地號高度一樣，字寬有兩種：高雄、臺中等地一個數字 5 像素，新北、基隆等地 6 像素。字形放大四倍，每格一個十六進位字的濃淡 ----------
+// GLYPH：窄的（數字 20×28，「-」12×28）；WIDE：寬的（數字 24×32，「-」12×32）
 const GLYPH = [
   '04597c9bc989c36323400677521efcbcf000042006775feefcbcfa0004200677ffeefcbcfadd04200975faf750509d5c4672042df80105364dbaf132042df801053641baf13204fdf801053641bafe3202bff3640115474aeb1200aef2420214477cfa0200aef2420214477cfa0200aef2420214477cfa0201aef2430224376bfa0201aff3420114377cfa0201aff3420114377cfa0201aff3420114377cfa0201adf1230314477bf90201aff3520114476cfa0201aff3520114476cfa0201aff3520114476cfa0200bce011063534e8d902065ff903144410abf562065ff90314441dabf5620654f9cf1444edab35620450c6456c79c3ac022107798ffffffffff455410779877ffffff434554107798776833474345541',
   '0011111554699660021001100226622ff23002000110022662eff23002000110022662eff2300200011113455cbff340020002311003fccff3400200023110dffccff340020002311ddff0cff34002000220656f20aff140021001108ab663dff24002000110800663dff24002000110000663dff24002000120023551bff14002100110012442cff24002000110012442cff24002000110012442cff24002000120022441bff03002000120012552cff24002000120012552cff24002000120012552cff24002000120012441bff03002100120012552cff25001000120012552cff25001000120012552cff25001000110022330add01002100110012443fff34002000110012443fff340020001100124432773400200',
@@ -277,26 +286,48 @@ const GLYPH = [
   '0ad88bbbb88cc346640005b5523ffddff002261005b55efffddffba2261005b5fefffddffbae261004fffb6550009b7bb320077ff601131553eee430077ff601131553eee430077ff601131553eee430077ff501152441bcc22007bff770000008aff64007b6f7780000b8af564007b667788cabb8a5564008877075599aa615572003209bcffffffb94000003299bcbb6977b94400003e99b0bb69770944c0000fdd329922665166a0000cff4300205559ffb000ccff4300205559ffb000ccff4300205559ffb0000bcc0022524456bb80006fff0011314423eed1006fffa01131442feed10065ffac113144ffee110072084744aacc26c020009a77ffffffffff4442009a7788ffffff224442009a77888823662244420',
   '065558dbb59bb52226000764403ee8df2000060007644dfee8dffb0006000764fdfee8dffbab0600055dd7b77500a7ed163002cee800051442fee11002cee800051442fee11002cee0000514423eee1000bff141160553acca0000cff230050554aeea0000cff230050554aeea0000cff230050554aeea0001cee021174663fcca0005fff700030220eccc00055ff79003022ceccc000552f79aafbffceccc00086888a88b9ff47ccb00075997ffffff98cccc0007599779954998cccc0007599779954998cccc0003ddd138876772e88a0005fff003352220bcc320053ffa03352229bcc320053ffad33522e9bc03200750c78776dbb52004100ca44ffffbfffd0003000ca446fffbff700003000ca44688804770000300',
   '0011111110000000000000000000000000000000000000000011111111000000000000000000000000000000000000000011111111000000000000000000000000000000000000000013322223100012211112000012211112000012211112000b8999a668900feffffdddc00feffffdddc0031663500000045553444210011000011000011000011000011000011000000111111010000000000000000000000000000000000000'];
-const SIGNS = '0123456789-', ADV = c => c === 10 ? 3 : 5, GRID = 0.25;
-const BITS = GLYPH.map((t, c) => { const w = c === 10 ? 12 : 20, b = new Float32Array(560); for (let y = 0; y < 28; y++) for (let x = 0; x < w; x++) b[y * 20 + x] = parseInt(t[y * w + x], 16) / 15; return b; });
-function stamp(chars, fx, fy) {   // 一串字畫在 1 像素的格子上：起點在 (1 + fx/4, 1 + fy/4)
-  const w = Math.ceil(chars.reduce((a, c) => a + ADV(c), 0) + 3), h = 10, o = new Float32Array(w * h); let x0 = 4 + fx;
-  for (const c of chars) { const b = BITS[c]; for (let y = 0; y < 28; y++) for (let x = 0; x < 20; x++) { const q = b[y * 20 + x], u = (x0 + x) >> 2, v = (4 + fy + y) >> 2; if (q && u < w && v < h) o[v * w + u] += q / 16; } x0 += 4 * ADV(c); }
+const WIDE = [
+  '0003200002465530022030000003204c96665668a62030002443009ddfffffffb9304330244339addfcb9bffb99243302443baad9657555ab99a53302448daab05575552799bb330344d8aa6633054437cdd7220346f8a836330544368dd862034af8a436330544364dd8a2034df8a036330544360dd8d2022cf8d204000400053ff8c0022ef8d004000400053df8c0022ff8c004000400053cf8c2023ff8b004000400053cf8c3033ef7c004000400054cf8b2034ef7c004000400054cf8b3034ef7b004000400054cf8b3033ef7c004000400054cf8b2064ff6c003000300053cf8c3063ff6c003000300053cf8c2063ff6d003000300053df8c0063df6d203000300053ff8b0035df8b225440544560be8c0035af8b525440544562be8900357f8b925440544566be8600355c8bb4544054457bbe82002447dbb806675445677ba2202442bbbb9767545ca77a422024403bbbcfcb9affa7733220244002bbcfffffffa70032200002305b9666566897202000000230000245553002202000',
+  '00000000000200682220200000000000000207682220200000000020000039af5630400000000020000469af5630400000000020007869af56304000000000204aa869af56304000002000007cdfefdf77305000002000877cdf9fdf77305000002038977ca57fdf773050000020389775047fdf7730500000002bba53306bcf584040000000270033306bcf584040000000000033306bcf584040000000000033306bcf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf584040000000000000005abf58404000000000000000589e47403000000000000000589e47403000000000000000589e47403000000000000000589e47403000000000000000434602200000000000000000434602200000',
+  '0220020003555542000240000220038b87665668a92240000340079defffffffd77000000340699defcb9bdfd77850000344999c66675656b778d000035a9995066756540678e500336c8b94423042456bde9800339c8b444230424566de9b0033cc8b044230424566ce9b2033996a044230424566ce9b00002202002000302220ae9e20002202002000302226ae9b2000220200200030223bae97200022020020003023bcae7320000000000020200458ad7300000000000020203b58a8330000000000002025ab586033000000000000208dab55003300002002300005689cb220200000200230005a68982220200000200230399a68400220200000200233db9a6200022020000463233d9ddd934342234000046326ce9dc343434223400004634fce9c204343422340000465dfce720043434223400042399dcf5775555655455000428c9dc7477555565545500042ec9dcedfffefffeedfea0045fc9dcffffffffffffffd20207535663555455555445900227535663555455555445900',
+  '0000200003454420002230000000207a86555679942230002020058ddffffffea72032002020678ddfba9cfea79332002023978c4667564aa79a42002029978506675642779b9200357faec45430505488ae874035afae745430505468aea740356a6d445430505468aea740353300045430505488ae874000020020000000005abfc74000020020000000068abf774000020020000035aa8abb67400002002003dbdbba880867400000002045dfdfffa40233200000002046dfdfffbcc633200000002045694abfbcde932000000020400505249cdef62002222020303243456fbe9700022220203032434559be9b200222202030324345559e9b400222202030324345557e9b603302003352324243577d8a50348b8a3352324243578d8a4033dfac535232424357bd8a2033afacb3523242435dbd880020699584066757420867c4002007959d46675746a86790002000859eefbb9defb86600002000049eefffffffb84000000003207b8555566688200200000320002245453000200200',
+  '00000000000000054802420000000000000000654802420000000000200003467f8b863000000000200026467f8b863000000000200096467f8b863000000000200996467f8b8630000000202008ac788fada630000000202068a6588fada63000000020276870588fada63000000020996800588fada6300020300269ba50336d9c96300020300a698450336d9c96300020307b680450336d9c9630002035cb620450336d9c96302653089dc45440358c9db7402653699d445440358c9db7402658a996245440358c9db740267fa950245440358c9db740309bbf88787784acdf8ac98734cbbb78787784acdf8ac9875bcb7678787784acdf8ac9879ccbbfffffffffdcdfffffd727866877777786347bfffe5027866877777786347bfffe5000200000000020047b9c983000000000000000047b35320000000000000000035b7b764000000000000000035b7b764000000000000000035b7b764000000000000000035b7b7640000000000000002448034320000000000000002448034320',
+  '02200076477666657552c40902200476477666657552c4093220089faffffffffffff7453220299f9fffeffefeedf6453220599f47755555655374453220799f07755555655374455330499f38836444433063375330699f28836444433063375330799f28836444433063375333799c288364444330633765569bb038bbcba80000522965599bb8deedcccda9005229655b9bbcdeedcccdabb25229657c9bbcda64359dabba9229559feff963303335cccab326558fbea0533033302bcab926555702205330333004cabe26555702205330333000aabe66233423300000000055ddca56233423300000000055bdca66233423300000000055adca66233423300000000055bdca6632330502533043326089bc6833fe8e225330433260b9bc4832ee8e525330433263e9bc0832ae8eb25330433269e9b808304aa886066755522770d7493007a88d56675557b77084493000988edfba9bffb77004493000068edfffffffb74004490004307c966568869a40466f00043002334556400440466f',
+  '02200440025565552003400002200446a9876669a93340002320006aaffffffff78200002320078aafdcaadff78800002320698a96476665c78890002320b989034766643688a500243778aa554455568afffb20244b78855544555686ffea20248b7825554455568544332024bb7805554455568544332003bebe73420000024245530003debc73458cddcb8245530005debb75efdeedeffc65530006debaafffdeedeffefa530025cfb59add85679ca8bc233025cfb9aa9200220298bcb43025cfb9a60000220007bcc93025cfb9900000220000bcce3026cf9a803200000234eeba0025cf9a403200000234beba3024cf9a303200000234aeba4023cf9a3032000002349eba4004da992354423336437c9a4004aa994354423336439c9a20046a99935442333643cc9900042a99b75442333648dc96000204c88803576564066884000200b88ab5576566a76850000200378adfdc9aefc76700000200008adfffffffc750000000004209c766567879400000000042002035555200300000',
+  '00755665566666666656632000755665566666666656632004fffffffffffffffdacc98004dddffeeffffffeebacc94004444655555555557cacc0200444465555555555fdac6020020222222233330399ce4240020222222233333999b6424002022222223333a9994442400202222222333ac997044240000000000220076cc7422020000000000220886c84422020000000000222c86c24422020000000000228c8680442202000000020040ab9b42000000000000020046bb972200000000000002005bbb922200000000000002009cbb7022000000000200343367aab300000000000200343497aa6300000000000200343897a75300000000000200343c97a35300000000000300663eb6b02000000000000300665fb6a02000000000000300668fb670200000000000030066bfb640200000000000032263aba630000000000000032264bba600000000000000032266bba500000000000000032268bba30000000000000000330255640020000000000000330255620020000000000',
+  '0002320023565540002020000002326c97666778a82020003342048ddffffffdc85002303342598ddfbb9bfdc88502303343c98d95576657c88942303348c98a055766506889a230277f9856423042327acba550277f98534230423267cba750277f98534230423267cba750277f98554230423269cba650278fec700000000007bff650278bdc740000000087bfa650278a6b749620204a97bd5650278a03649bcbeaab9754565023400009cffffeeda0002200234007bccffffeedb96022002342bdbccc8867adb9ab4200234aedbb2224320299add300045da9d3523042255fdd950004ada9705230422547dd9a2005dda9205230422544ad9a5006dda70052304225447d9a7006cda80062324235469d996005cdaa006232423546ad995003cdab306232423546cd9930038dab806232423548fd9900026ab783255756540567a8200227b79c75575656986792200220979dffbb9adfc86700200220069dffffffffc86000200004405c955546757b500230000440002034454000200230',
+  '0002000033465530022000000002006ba6666789852000000020047deffffffdb60000000020677defcb9bfdb67000000025977d95575555b6772000003a97790557555036789000035cbaa5533232433bd98200039cba455332324335d9860004ccba055332324332c98a0005ccb9055332324332b98b2006bec9302000200235cda94006bec9302000200235cda95005beca302000200235eda960049ecb502000200237fda97026bfc9300000420006edba60266fc972000042003bedba60264cc97a40004204cbedba602644b97abb7477addb8dba6004557ffffedeeddffc9eca60045556cffedeeddd87aeca5004555437acddd95257ceca30045554342000000257eeca000644446565555436608a8b400644446565555436639a8840068eff9565555436679a8440068fffd5655554368c9a7040022ba79336675420877952300207a7ac46675439a7770230020097afedabaceca7600230020007affffffffca60002300006507db67459a746300020000650046464364005300020',
+  '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033220022000033220022000033220022000033220022000000330000005accffbbaad05accffbbaad05accffbbaad07caaccbbaad000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'];
+const SIGNS = '0123456789-';
+// 一種字：w 一個數字佔幾像素，rows 字形幾列，ys 上下可能的位置（1/4 像素）
+function face(glyphs, w, rows, ys) {
+  const F = { w, rows, ys, adv: c => c === 10 ? 3 : w, bits: glyphs.map((t, c) => { const n = c === 10 ? 12 : 4 * w, b = new Float32Array(4 * w * rows); for (let y = 0; y < rows; y++) for (let x = 0; x < n; x++) b[4 * w * y + x] = parseInt(t[y * n + x], 16) / 15; return b; }), one: [] };
+  for (let c = 0; c < 11; c++) for (let f = 0; f < 4; f++) for (const fy of ys) F.one.push({ c, fx: f, fy, ...stamp(F, [c], f, fy) });
+  return F;
+}
+function stamp(F, chars, fx, fy) {   // 一串字畫在 1 像素的格子上：起點在 (1 + fx/4, 1 + fy/4)
+  const w = Math.ceil(chars.reduce((a, c) => a + F.adv(c), 0) + 3), h = 10, n = 4 * F.w, o = new Float32Array(w * h); let x0 = 4 + fx;
+  for (const c of chars) { const b = F.bits[c]; for (let y = 0; y < F.rows; y++) for (let x = 0; x < n; x++) { const q = b[y * n + x], u = (x0 + x) >> 2, v = (4 + fy + y) >> 2; if (q && u < w && v < h) o[v * w + u] += q / 16; } x0 += 4 * F.adv(c); }
   return { o, w, h };
 }
+const FACES = [face(GLYPH, 5, 28, [0, 3]), face(WIDE, 6, 32, [2])];
 function match(S, F, x, y, from = 0, to = F.w) {   // 相似度（−1～1）；被地籍線壓到的格子不算，剩不到一半就不比
   let n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0, all = 0;
   for (let j = 0; j < F.h; j++) for (let i = from; i < to; i++) { const u = x + i, v = y + j; if (u < 0 || v < 0 || u >= S.w || v >= S.h) return -1; all++; const k = v * S.w + u; if (S.on[k]) continue; const p = S.v[k], q = F.o[j * F.w + i]; n++; a += p; b += q; aa += p * p; bb += q * q; ab += p * q; }
   if (n < 0.5 * all) return -1; const va = aa - a * a / n, vb = bb - b * b / n; return va > 0.02 * n && vb > 0 ? (ab - a * b / n) / Math.sqrt(va * vb) : -1;
 }
-const FACES = []; for (let c = 0; c < 11; c++) for (let f = 0; f < 4; f++) for (const fy of [0, 3]) FACES.push({ c, fx: f, fy, ...stamp([c], f, fy) });
-function readIn(S, rings) {   // rings：這一筆的外框和內洞（格子座標）。回傳 { no, more }；more：裡面不只一個地號
+function readIn(S, rings) {   // 兩種字都讀，用比較像的那一種；兩種都讀得出來卻不一樣時留空
+  const [a, b] = FACES.map(F => readFace(S, rings, F)).map(r => ({ ...r, top: Math.max(0, ...r.seen.map(o => o.base)) })).sort((x, y) => y.top - x.top);
+  const more = a.more || b.more; return b.no && b.no !== a.no ? { ...a, no: '', more } : { ...a, more };
+}
+function readFace(S, rings, F) {   // rings：這一筆的外框和內洞（格子座標）。回傳 { no, more }；more：裡面不只一個地號
+  const ADV = F.adv;
   const ring = rings[0], xs = ring.map(q => q[0]), ys = ring.map(q => q[1]), x0 = Math.floor(Math.min(...xs)) - 26, x1 = Math.ceil(Math.max(...xs)) + 26, y0 = Math.floor(Math.min(...ys)) - 6, y1 = Math.ceil(Math.max(...ys)) + 6;
   const inside = (x, y) => { let c = false; for (const R of rings) for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const [a, b] = R[i], [d, e] = R[j]; if ((b > y) !== (e > y) && x < (d - a) * (y - b) / (e - b) + a) c = !c; } return c; };
   const found = [];
-  for (let y = Math.max(0, y0); y < Math.min(S.h - 10, y1); y++) for (const fy of [0, 3]) {
+  for (let y = Math.max(0, y0); y < Math.min(S.h - 10, y1); y++) for (const fy of F.ys) {
     const W = (x1 - x0) * 4, best = new Float32Array(W).fill(-1), ch = new Int8Array(W).fill(-1); let any = false;
-    for (const F of FACES) { if (F.fy !== fy) continue; for (let x = Math.max(0, x0); x < Math.min(S.w - F.w, x1); x++) { if (!S.ink[(y + 4) * S.w + x + 2] && !S.ink[(y + 4) * S.w + x + 4]) continue; const v = match(S, F, x, y, 1, F.c === 10 ? 5 : 7), k = (x - x0) * 4 + F.fx; if (v > best[k]) { best[k] = v; ch[k] = F.c; any = any || v > 0.7; } } }
+    for (const G of F.one) { if (G.fy !== fy) continue; for (let x = Math.max(0, x0); x < Math.min(S.w - G.w, x1); x++) { if (!S.ink[(y + 4) * S.w + x + 2] && !S.ink[(y + 4) * S.w + x + 4]) continue; const v = match(S, G, x, y, 1, ADV(G.c) + 2), k = (x - x0) * 4 + G.fx; if (v > best[k]) { best[k] = v; ch[k] = G.c; any = any || v > 0.7; } } }
     if (!any) continue;
     const V = new Float32Array(W), nx = new Int32Array(W).fill(-1); for (let k = W - 1; k >= 0; k--) { if (best[k] < 0.55) continue; V[k] = best[k] - 0.5; let g = 0; for (let d = -1; d <= 1; d++) { const t = k + 4 * ADV(ch[k]) + d; if (t < W && V[t] > g) { g = V[t]; nx[k] = t; } } V[k] += g; }
     for (let k = 0; k < W; k++) if (V[k] > 0.3) { const chars = []; for (let t = k; t >= 0; t = nx[t]) chars.push(ch[t]); found.push({ s: V[k], x: x0 + (k >> 2), y, fx: k & 3, fy, chars }); }
@@ -308,12 +339,19 @@ function readIn(S, rings) {   // rings：這一筆的外框和內洞（格子座
     const g0 = at(a) + 1 + wide(a), gy = Math.round(top(a)); if (!inside(at(a) + 1 + wide(a) / 2, gy + 4.5) || !inside(at(b) + 1 + wide(b) / 2, gy + 4.5)) continue; let line = 0, bar = 0; for (let u = Math.floor(g0); u < g0 + d; u++) { let col = 0; for (let y = gy + 1; y < gy + 9; y++) { const k = y * S.w + u; if (S.on[k]) line++; if (S.v[k] > 0.35) col++; } if (col > 4) line++; else if (col) bar++; } if (line || !bar) continue;   // 兩組字要在同一筆裡、中間真的有「-」而不是地籍線
     a.chars = a.chars.concat(10, b.chars); a.join = true; got[j] = null; j = -1;
   }
+  // 旁邊一個字寬以內有地籍線：線在字的高度比上下粗，表示有筆畫（多半是「1」）疊在線上，「401」會看成「40」
+  const buried = (f, L, right) => {
+    const x = at(f) + 1, a = Math.round(right ? x + L : x - F.w - 1), b = Math.round(right ? x + L + F.w + 1 : x), row = y => { let l = 1e9, r = -1, q = 0; if (y < 0 || y >= S.h) return NaN; for (let u = Math.max(1, a); u < Math.min(S.w - 1, b); u++) if (S.on[y * S.w + u]) { l = Math.min(l, u); r = u; } for (let u = l - 1; u <= r + 1; u++) q += S.v[y * S.w + u]; return r < 0 ? NaN : q; };
+    const mid = (p, q) => { const v = []; for (const [i, j] of [p, q]) for (let y = i; y < j; y++) { const t = row(y); if (t === t) v.push(t); } return v.length < 4 ? NaN : v.sort((m, n) => m - n)[v.length >> 1]; };
+    return mid([f.y + 2, f.y + 9], [0, 0]) - mid([f.y - 5, f.y], [f.y + 12, f.y + 17]) > 0.3;   // 上下量不到的是斜線，藏不住一個字（筆畫會露出來，由 rest 擋下）
+  };
   const mine = [];
   for (const f of got) {
     if (!f) continue; const L = wide(f), x = at(f) + 1, cx = x + L / 2, cy = top(f) + 4.5; if (!inside(cx, cy)) continue;
-    const text = f.chars.map(c => SIGNS[c]).join(''), all = c => match(S, stamp(c, f.fx, f.fy), f.x, f.y), base = all(f.chars); let gap = 1, rest = 0;
+    const text = f.chars.map(c => SIGNS[c]).join(''), all = c => match(S, stamp(F, c, f.fx, f.fy), f.x, f.y), base = all(f.chars); let gap = 1, rest = 0;
     f.chars.forEach((c, i) => { for (let d = 0; d < 10; d++) if (c !== 10 && d !== c) { const alt = f.chars.slice(); alt[i] = d; gap = Math.min(gap, base - all(alt)); } });
     for (let y = f.y + 1; y < f.y + 9; y++) for (const u of [-4, -3, -2, L + 1, L + 2, L + 3]) { const c = Math.round(x + u); if (c < 0 || c >= S.w || y >= S.h) continue; const k = y * S.w + c; if (!S.on[k] && S.v[k] > 0.3) rest++; }   // 旁邊還有沒讀到的筆畫：可能只讀到一半
+    if (buried(f, L, true) || buried(f, L, false)) rest += 20;
     if (base > 0.8 && /\d/.test(text)) mine.push({ text, base, whole: (() => { let u = x, ok = true; for (const c of f.chars) { if (!inside(u + ADV(c) / 2, cy)) ok = false; u += ADV(c); } return ok; })(), gap: gap * f.chars.length, rest, hid: (() => { let q = 0; for (let y = f.y; y < f.y + 11; y++) for (let u = Math.max(0, Math.round(x) - 7); u < Math.min(S.w, x + L + 7); u++) if (S.hid[y * S.w + u]) { let m = 0; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) m += S.hid[(y + e) * S.w + u + f] || 0; if (m > 6) q++; } return q; })(), ok: text.length > 1 && /^[1-9]\d{0,3}(-[1-9]\d{0,3})?$/.test(text), box: [x - 2, f.y - 1, x + L + 2, f.y + 11] });   // 單獨一個數字太容易認錯：留給會員填
   }
   const sure = mine.filter(o => o.ok && o.base >= 0.9 && o.rest < 2), m = sure[0];
@@ -323,6 +361,7 @@ function readIn(S, rings) {   // rings：這一筆的外框和內洞（格子座
 }
 // 回傳 { parcels: [{ rings（畫面像素，第一圈是外框）, open（地籍線不完整） }], read(一筆) → { no, more } }。T：locate 的結果
 export function cut(cap, T) {
+  for (const [x0, y0, x1, y1] of pins(cap, T.k)) { const m = Math.ceil(2 / T.k); for (let y = Math.max(0, y0 - m); y < Math.min(cap.H, y1 + m); y++) cap.look.Lb.fill(-1, y * cap.W + Math.max(0, x0 - m), y * cap.W + Math.min(cap.W, x1 + m)); }
   const dpr = 1 / T.k, q = dpr < 1.4 ? 2 : 1, s = dpr * q, M = pinkMap(cap, q), { w, h } = M, G = longLines(M, s, (x, y) => { const L = cap.look.Lb[((y / q) | 0) * cap.W + ((x / q) | 0)]; return L >= 0 && L < 170; }, !!cap.m), wall = joinEnds(G, w, h, s);
   const { lab, count } = regions(wall, w, h, 30 * s * s), n = w * h;
   // 碰到畫面邊緣的不算；線頭斷在一塊地裡面＝線被標記或視窗蓋住，兩筆可能黏在一起
@@ -422,13 +461,15 @@ async function mosaic([lon, lat], nx = 5, ny = 3) {   // 這個位置附近的�
   if (ok < 0.6 * (2 * nx + 1) * (2 * ny + 1)) throw new Error('base');
   return { ...pixels(c), ox: tx * TILE, oy: ty * TILE };
 }
-// canvas：帶回來的畫面；places：可能的位置（開網站時的、地圖現在的）。toXY：經緯度 → TWD97。回傳 { url, bounds, parcels, read }，做不到就丟 'place'（對不上位置）、'small'（要放大）、'lines'（沒有地籍線）、'base'（底圖沒回應）
+// 不能用的原因：place 對不上位置、small 要放大、lines 沒有地籍線、cover 整張變暗或被視窗蓋住（多半是提醒視窗沒關）
+export const refuse = (T, parcels, dim) => !T ? 'place' : T.k > 1.12 ? 'small' : !parcels ? '' : !parcels.length ? 'lines' : dim && parcels.every(p => p.open) ? 'cover' : '';
+// canvas：帶回來的畫面；places：可能的位置（開網站時的、地圖現在的）。toXY：經緯度 → TWD97。回傳 { url, bounds, parcels }，做不到就丟 refuse() 的原因或 'base'（底圖沒回應）
 export async function take(canvas, places, dpr, toXY) {
   const cap = pixels(canvas); let T = null, base = null; for (const at of places) { base = await mosaic(at); await new Promise(ok => setTimeout(ok, 30)); T = locate(cap, base, dpr); if (T) break; }
-  if (!T) throw new Error('place'); if (T.k > 1.12) throw new Error('small');
+  const no = refuse(T); if (no) throw new Error(no);
   const T0 = { ...T }; T.ox += base.ox; T.oy += base.oy; await new Promise(ok => setTimeout(ok, 30));
   Object.assign(cap, clear(cap, { ...base, W: base.W, H: base.H }, T0)); const C = cut(cap, T), ll = q => toLonLat(T.ox + q[0] * T.k, T.oy + q[1] * T.k), area = R => Math.abs(R.reduce((a, q, i) => { const w = R[(i + 1) % R.length]; return a + (q[0] - R[0][0]) * (w[1] - R[0][1]) - (w[0] - R[0][0]) * (q[1] - R[0][1]); }, 0)) / 2;
   const parcels = C.parcels.map(p => { const rings = p.rings.map(R => R.map(q => toXY(...ll(q)).map(v => Math.round(v * 1e3) / 1e3))), drawn = Math.round((area(rings[0]) - rings.slice(1).reduce((a, R) => a + area(R), 0)) * 100) / 100; return { rings, drawn, open: p.open, read: () => C.read(p) }; }).filter(p => p.drawn >= 1);
-  if (!parcels.length) throw new Error('lines');
+  const why = refuse(T, parcels, cap.dim); if (why) throw new Error(why);
   return { url: canvas.toDataURL('image/jpeg', 0.9), bounds: [ll([0, cap.H]), ll([cap.W, 0])], parcels };
 }

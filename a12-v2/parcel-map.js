@@ -175,7 +175,7 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     try { const r = await countyAt(lon, lat, signal); if (r.county) return r.county; } catch (e) { if (signal && signal.aborted) throw e; }
     const c = boxCounties(lon, lat); return c.length === 1 ? c[0] : '';
   }
-  const none = c => PLACES[c] ? `${c}的地籍線要從國土測繪中心的網站帶回來：先按「① 開地籍圖」，再按「② 帶回畫面」。` : `${c || '這個位置'}還不能在地圖上點，請改用「地籍截圖描繪」。`;
+  const none = c => PLACES[c] ? `這裡還沒有${c}的地籍線：先按上面的「① 開地籍圖」，再按「② 帶回畫面」。` : `${c || '這個位置'}還不能在地圖上點，請改用「地籍截圖描繪」。`;
   let shot = null, photo = null;   // shot：從國土測繪中心帶回來的畫面，蓋到的範圍用它的地籍線
   async function load() {
     const b = map.getBounds(), c = map.getCenter();
@@ -187,7 +187,7 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     try {
       where = await place(c.lng, c.lat, my.signal); if (my.signal.aborted) return;
       cite(where); at(where, !!COUNTIES[where]);
-      if (!COUNTIES[where]) { seen = []; area = null; lines(); say(none(where), 'warn'); return; }
+      if (!COUNTIES[where]) { seen = []; area = null; lines(); say(none(where), PLACES[where] ? '' : 'warn'); return; }
       const p = b.pad(.15), r = await parcelsIn(where, [p.getWest(), p.getSouth(), p.getEast(), p.getNorth()], my.signal); if (my.signal.aborted) return;
       seen = r.parcels; area = r.cut ? null : p; lines();
       say(r.cut ? '這個範圍的地太多，只畫出一部分。再放大一點會完整。' : seen.length ? '點一下地號就加入基地；再點一次移除。' : `${where}在這個位置沒有地籍資料。`);
@@ -205,7 +205,7 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
       if (!p && onShot) return say('這一筆沒有整筆在帶回的畫面裡。請在國土測繪中心的網站把整筆移到畫面中間，再帶回一次。', 'warn');
       if (!p) {
         say('查詢中…'); const c = await place(lng, lat, signal); if (dead()) return;
-        if (!COUNTIES[c]) return say(none(c), 'warn');
+        if (!COUNTIES[c]) return say(none(c), PLACES[c] ? '' : 'warn');
         p = await parcelAt(c, lng, lat, signal); if (dead()) return;
         if (!p) return say('這個位置沒有地號（可能是道路或未登記的地）。');
       }

@@ -33,7 +33,7 @@ test('every county: section, number and area; an area measured from the shape is
     assert.deepEqual([p.sec, p.no, p.areaKind, p.area], [sec, no, kind, kind === 'reg' ? 598.5 : 600], county);
     assert.equal(p.rings[0].length, 4, 'the closing point is dropped');
   }
-  assert.ok(page.includes(`['${Object.keys(M.COUNTIES).join("', '")}'].map(opt)`), 'the list of counties on the page is the same');
+  assert.ok(page.includes(`const DIRECT = ['${Object.keys(M.COUNTIES).join("', '")}'];`) && page.includes("{ label: '可以直接點' }, DIRECT.map(opt)"), 'the list of counties on the page is the same');
   for (const c of Object.values(M.COUNTIES)) { assert.match(c.url, /^https:\/\//); assert.ok(c.by, 'the source is named on the map'); }
 });
 test('a parcel without a number or without a shape is not offered; holes are taken off the area', () => {
@@ -277,6 +277,20 @@ test('the map card and the upload card share one page: work in progress survives
   assert.match(form, /tool\(m\) && tool\(pickMode\) && m !== pickMode[^]*?type: 'a12:mode', mode: m === 'map' \? 'map' : 'file'/);
   assert.match(page, /d\.type === 'a12:mode'[^\n]*while \(READ\.id \|\| shBusy\) await tick\(\);[^\n]*setMode\(d\.mode === 'map' \? 'map' : S\.mode === 'map' \? S\.last : S\.mode\)/);
   assert.match(page, /start'\) === 'file' && S\.mode === 'map'\) setMode\(S\.last\)/);
+});
+test('the steps for the other counties can be read in the dark and in the light, and what happened is told above the map', () => {
+  const css = page.match(/<style>([^]*?)<\/style>/)[1], hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), lum = c => c.map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const back = css.match(/#nlscBar\.need \{[^}]*background: rgba\((\d+), (\d+), (\d+), ([.\d]+)\)/); assert.ok(back, 'a tint over the page, not a colour of its own'); const tint = back.slice(1, 4).map(Number), a = Number(back[4]);
+  for (const [name, block] of [['light', css.match(/:root \{([^]*?)\}/)[1]], ['dark', css.match(/:root\[data-theme="dark"\] \{([^]*?)\}/)[1]]]) {
+    const v = k => hex(block.match(new RegExp(`--${k}: (#[0-9a-f]{6})`))[1]), floor = v('surface').map((c, i) => c * (1 - a) + tint[i] * a);
+    for (const k of ['ink', 'muted']) { const [p, q] = [lum(v(k)), lum(floor)].sort((x, y) => y - x), ratio = (p + 0.05) / (q + 0.05); assert.ok(ratio >= 4.5, `${name} ${k}: ${ratio.toFixed(2)}`); }
+  }
+  const pane = grab('mapPane'), msg = pane.indexOf("id: 'mapMsg'"); assert.ok(msg > 0 && pane.indexOf('MAPV.box,', msg) > msg, 'the message comes before the map'); assert.equal(pane.split("id: 'mapMsg'").length, 2);
+  assert.match(css, /#mapMsg \{[^}]*min-height/, 'a longer message does not push the map');
+});
+test('the first line of the panel says why no line is drawn, for every kind of place', () => {
+  const head = (need, where, has) => new Function('MAPV', grab('nlscHead') + ' return nlscHead();')({ need, where, has, mod: M });
+  assert.match(head(true, '新北市', false), /^新北市的地籍線不會自動出現，要照 ①② 兩步帶回來/); assert.match(head(true, '新北市', true), /換到別的位置/); assert.match(head(true, '澎湖縣', false), /還不能帶回/); assert.match(head(true, '', false), /^這裡的地籍線/); assert.match(head(false, '臺北市', false), /沒有或太舊/);
 });
 test('wiring: the first card opens the map, areas from the shape are flagged, and the public pages do not name hosts', () => {
   assert.match(form, /way\('wayMap', MAP_WAY,[^\n]*pickMode === 'map'\)/); assert.match(form, /start: pickMode === 'map' \? 'map' : 'file'/); assert.doesNotMatch(form, /mapReady/);

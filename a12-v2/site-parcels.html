@@ -76,7 +76,8 @@ table.grid tr.info .ask { margin: 4px 0 0; color: var(--warn); max-width: calc(1
 #mapBox { height: 560px; border: 1px solid var(--line); border-radius: 8px; background: #e8ecef; color: #1b2430; z-index: 0; } @media (max-width: 600px) { #mapBox { height: 420px; } }
 #mapBox .pno { width: auto !important; height: auto !important; } #mapBox .pno span { position: absolute; transform: translate(-50%, -50%); font: 600 11px var(--mono); color: #1f4e79; white-space: nowrap; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; } #mapBox .pno.on span { font-size: 13px; color: #b3261e; }
 #mapBox .leaflet-control-layers label { margin: 0; } #mapBox .leaflet-control-layers input { width: auto; }
-#nlscBar { margin: 0 0 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; } #nlscBar.need { border: 1px solid #c2577f; background: #fdf4f7; } #nlscBar .row { margin: 8px 0 0; } #nlscBar p { margin: 6px 0 0; }
+#nlscBar { margin: 0 0 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; } #nlscBar.need { border: 1px solid #c2577f; background: rgba(194, 87, 127, .1); } #nlscBar .row { margin: 8px 0 0; } #nlscBar p { margin: 6px 0 0; }
+#mapMsg { margin: 0 0 8px; min-height: calc(2.88rem + 16px); } #mapMsg.s-bad { border-left: 4px solid var(--bad); } #mapMsg.s-ok { border-left: 4px solid var(--ok); }   /* 固定留兩行：訊息變長時地圖不會跳動 */
 #mapBar { min-height: 38px; margin: 0 0 8px; justify-content: space-between; }
 .find { display: flex; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; } .find select { width: auto; } .find input { flex: 1; min-width: 12em; }
 details { margin-top: 8px; } summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
@@ -1564,7 +1565,7 @@ function useGeo(g) {
 }
 
 // --- 在地圖上點地號（parcel-map.js：縣市政府公開的地籍圖） ---
-const MAPV = { box: null, map: null, mod: null, say: '', cls: '', found: [], q: '', seq: 0, look: false, wait: 0, busy: false, shot: false, open: null, need: false };   // seq：換縣市、換來源、重新搜尋時加一，慢回來的搜尋不算；wait、look：還在查的點擊、搜尋
+const MAPV = { box: null, map: null, mod: null, say: '', cls: '', found: [], q: '', seq: 0, look: false, wait: 0, busy: false, shot: false, open: null, need: false, where: '' };   // seq：換縣市、換來源、重新搜尋時加一，慢回來的搜尋不算；wait、look：還在查的點擊、搜尋
 const pickName = p => `${p.sec || p.secTyped ? (p.sec || p.secTyped) + ' ' : ''}${p.no}`;
 function leaveMap() { MAPV.seq++; MAPV.look = false; MAPV.found = []; if (MAPV.map) MAPV.map.cancel(); }
 function syncMap() {   // 清單和基地都由選到的各筆算出來：地號和外框不可能對不上
@@ -1629,13 +1630,13 @@ function mapRowsCard() {   // 地圖的清單：地號和有段名的地段跟�
     h('tfoot', {}, h('tr', {}, h('td', {}), h('td', { text: '合計' }), h('td', { text: `${S.picks.length} 筆` }), h('td', { class: 'm', id: 'rowSum', text: fmt(S.rows.reduce((a, r) => a + Number(r.area), 0)) }), h('td', {}), h('td', {}))))) : h('p', { class: 'note', text: '還沒選地號。' }));
   return c;
 }
-function mapSay(t, cls) { MAPV.say = t; MAPV.cls = cls === 'warn' ? 's-bad' : cls === 'ok' ? 's-ok' : ''; const e = document.getElementById('mapMsg'); if (e) { e.textContent = t; e.className = 'note ' + MAPV.cls; } }
-function mapCounty(c) { S.county = c; const s = document.querySelector('.find select'); if (s) s.value = c; }
+function mapSay(t, cls) { MAPV.say = t; MAPV.cls = cls === 'warn' ? 's-bad' : cls === 'ok' ? 's-ok' : ''; const e = document.getElementById('mapMsg'); if (e) { e.textContent = t; e.className = 'msg ' + MAPV.cls; } }
+function mapCounty(c) { S.county = c; const s = document.querySelector('.find select'), q = document.getElementById('mapFind'); if (s) s.value = c; if (q) q.placeholder = findHint(c); }
 async function findOnMap(text) {
   const { mod, map } = MAPV; if (!mod || !map) return;
   const my = ++MAPV.seq, late = () => my !== MAPV.seq || S.mode !== 'map', had = MAPV.found.length; MAPV.found = []; MAPV.look = false; if (had) render();
   const q = mod.parseQuery(text);
-  if (!q) return mapSay('看不懂這個位置。可以輸入「東明段 472」、坐標，或貼上 Google 地圖的連結。', 'warn');
+  if (!q) return mapSay(`看不懂這個位置，公司名和地標還不能找。${DIRECT.includes(S.county) ? '可以輸入「東明段 472」、坐標，或貼上 Google 地圖的連結。' : '請輸入坐標、貼上 Google 地圖的連結，或直接拖地圖。'}`, 'warn');
   if (q.at) return map.go(q.at[0], q.at[1]);
   if (q.county) mapCounty(q.county);
   const c = S.county, nm = `${q.sec} ${q.mother}${q.child ? '-' + q.child : ''}`;
@@ -1672,50 +1673,57 @@ function openNlsc() {
 async function takeNlsc(get) {   // get：拿到畫面的方法（分享分頁、貼上、選圖檔）
   const { map, shot, mod } = MAPV; if (!map || !shot || MAPV.busy) return; const my = MAPV.seq; MAPV.busy = true; paintNlsc();
   try {
-    const cv = await get(); if (!cv) return; mapSay('整理畫面中，約 5 秒…'); updateMapBar(); await tick();
+    const cv = await get(); if (!cv) return; mapSay('整理畫面中，約 5～15 秒，這段時間畫面會停住…'); updateMapBar(); await tick();
     const now = map.center(), far = !MAPV.open || Math.hypot((MAPV.open[0] - now[0]) * 1e5, (MAPV.open[1] - now[1]) * 1.1e5) > 80, got = await shot.take(cv, [MAPV.open, far ? now : null].filter(Boolean), window.devicePixelRatio || 1, mod.toTwd97);
     if (S.mode !== 'map' || my !== MAPV.seq) return;
     const c = await map.setShot(got, () => S.mode === 'map' && my === MAPV.seq); if (!c) return; MAPV.has = true; mapCounty(c);
   } catch (e) {
-    const why = { place: '對不上這裡的位置。請確認帶回來的是國土測繪中心的地圖、底圖是電子地圖，而且沒有移到別的地方；移動過的話，把那裡的經緯度貼到「找位置」再帶回。', small: '畫面太小，邊線會不準。請在國土測繪中心的網站放大到第 19 級（左邊的數字），再帶回一次。', lines: '畫面裡沒有完整的地籍線。請確認洋紅色的線已經出來、整筆基地都在畫面裡，再帶回一次。', base: '底圖暫時沒有回應，請稍後再試。', island: '這裡是離島，用的是另一種坐標，還不能帶回。請改用「地籍截圖描繪」。', where: '暫時查不到這裡是哪個縣市，請稍後再帶回一次。' }[e && e.message];
+    const why = { place: '對不上這裡的位置。請確認帶回來的是國土測繪中心的地圖、底圖是電子地圖，而且沒有移到別的地方；移動過的話，把那裡的經緯度貼到「找位置」再帶回。', small: '畫面太小，邊線會不準。請在國土測繪中心的網站放大到第 19 級（左邊的數字），再帶回一次。', lines: '畫面裡沒有完整的地籍線。請確認洋紅色的線已經出來、整筆基地都在畫面裡，再帶回一次。', cover: '帶回的畫面變暗，或被視窗蓋住了。請先在國土測繪中心的網站關掉提醒視窗，再帶回一次。', base: '底圖暫時沒有回應，請稍後再試。', island: '這裡是離島，用的是另一種坐標，還不能帶回。請改用「地籍截圖描繪」。', where: '暫時查不到這裡是哪個縣市，請稍後再帶回一次。' }[e && e.message];
     if (S.mode === 'map' && my === MAPV.seq) mapSay(why || (e && e.name === 'NotAllowedError' ? '沒有帶回畫面。要帶回時，請選「國土測繪圖資服務雲」那個分頁，再按分享。' : '畫面讀不到，請改用「選截圖」再試一次。'), 'warn');
   } finally { MAPV.busy = false; paintNlsc(); if (S.mode === 'map') updateResults(); else tellForm(); }
 }
 async function fileShot(f) { const b = await createImageBitmap(f); return MAPV.shot.paint(b, b.width, b.height); }
+function nlscHead() {   // 面板第一行：先講清楚這裡為什麼沒有地籍線
+  const c = MAPV.where || ''; if (!MAPV.need) return '縣市的地籍圖沒有或太舊時，可以從國土測繪中心帶回來：';
+  if (c && MAPV.mod && !MAPV.mod.PLACES[c]) return `${c}還不能帶回地籍線，請改用「地籍截圖描繪」。`;
+  return MAPV.has ? '換到別的位置時，再帶回一次：' : `${c || '這裡'}的地籍線不會自動出現，要照 ①② 兩步帶回來：`;
+}
 function nlscBar() {
   const can = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia), off = MAPV.busy || !MAPV.map ? true : null, pick = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, id: 'nlscFile' });
   pick.addEventListener('change', () => { const f = pick.files && pick.files[0]; pick.value = ''; if (f) void takeNlsc(() => fileShot(f)); });
-  return h('div', { id: 'nlscBar', class: MAPV.need ? 'need' : null }, pick, h('b', { text: MAPV.need ? '這裡的地籍線從國土測繪中心帶回來：' : '縣市的地籍圖沒有或太舊時，可以從國土測繪中心帶回來：' }),
+  return h('div', { id: 'nlscBar', class: MAPV.need ? 'need' : null }, pick, h('b', { text: nlscHead() }),
     h('div', { class: 'row' }, h('button', { type: 'button', id: 'nlscOpen', class: MAPV.need ? 'primary' : null, disabled: off, onclick: openNlsc }, '① 開地籍圖'),
       can ? h('button', { type: 'button', id: 'nlscTake', class: MAPV.need ? 'primary' : null, disabled: off, onclick: () => void takeNlsc(() => MAPV.shot.grab()) }, MAPV.busy ? '整理中…' : '② 帶回畫面') : null,
       h('button', { type: 'button', id: 'nlscPick', class: 'ghost', disabled: off, onclick: () => pick.click() }, can ? '選截圖' : '② 選截圖'),
       MAPV.has ? h('button', { type: 'button', id: 'nlscClear', class: 'ghost', disabled: off, onclick: () => { MAPV.has = false; void MAPV.map.setShot(null); paintNlsc(); } }, '清除帶回的畫面') : null),
-    h('p', { class: 'note', text: can ? '② 會跳出分享視窗，選「國土測繪圖資服務雲」那個分頁。也可以截圖後在這裡按 Ctrl+V 貼上。畫面只在你的瀏覽器裡處理，不會上傳。' : '手機請先截圖，再選截圖。畫面只在你的瀏覽器裡處理，不會上傳。' }));
+    h('p', { class: 'note', text: '① 會在新分頁開國土測繪中心的地圖，先關掉它的提醒視窗，等洋紅色的線出來。' + (can ? '② 會跳出分享視窗，選「國土測繪圖資服務雲」那個分頁；也可以截圖後在這裡按 Ctrl+V 貼上。' : '② 手機請先截圖，再選截圖。') + '畫面只在你的瀏覽器裡處理，不會上傳。' }));
 }
 function paintNlsc() { const a = document.getElementById('nlscBar'); if (a) a.replaceWith(nlscBar()); }
 window.addEventListener('paste', ev => {
   if (S.mode !== 'map' || !MAPV.map) return; const f = Array.from(ev.clipboardData ? ev.clipboardData.files : []).find(f => /^image\//.test(f.type)); if (!f) return;
   ev.preventDefault(); void takeNlsc(() => fileShot(f));
 });
+const DIRECT = ['臺北市', '桃園市', '新竹市', '臺中市', '彰化縣'];   // 可以直接點的縣市，和 parcel-map.js 的 COUNTIES 一樣
+const findHint = c => DIRECT.includes(c) ? '東明段 472、坐標，或 Google 地圖連結' : '坐標，或貼上 Google 地圖連結';
 function mapPane() {
   if (!S.county) S.county = S.picks.length ? S.picks[0].county : '臺北市';
   if (!MAPV.box) {   // 地圖只建一次，重畫清單時不重載
     MAPV.box = h('div', { id: 'mapBox', role: 'application', 'aria-label': '地籍地圖，點一下地號加入基地' });
     setTimeout(async () => {
       try {
-        MAPV.shot = await import('./nlsc-shot.js?v=20261230-nlsc'); const mod = MAPV.mod = await import('./parcel-map.js?v=20261230-nlsc');
-        MAPV.map = await mod.createMap(MAPV.box, { picked: () => S.picks, toggle: togglePick, say: mapSay, at: (c, has) => { if (MAPV.need !== !has) { MAPV.need = !has; paintNlsc(); } }, wait: n => { MAPV.wait = n; if (S.mode !== 'map') return; if (n) { updateMapBar(); tellForm(); } else updateResults(); }, start: placeAt(mod, S.county) }); paintNlsc();
+        MAPV.shot = await import('./nlsc-shot.js?v=20261230-nlsc2'); const mod = MAPV.mod = await import('./parcel-map.js?v=20261230-nlsc2');
+        MAPV.map = await mod.createMap(MAPV.box, { picked: () => S.picks, toggle: togglePick, say: mapSay, at: (c, has) => { if (MAPV.need !== !has || MAPV.where !== c) { MAPV.need = !has; MAPV.where = c; paintNlsc(); } }, wait: n => { MAPV.wait = n; if (S.mode !== 'map') return; if (n) { updateMapBar(); tellForm(); } else updateResults(); }, start: placeAt(mod, S.county) }); paintNlsc();
       } catch (e) { MAPV.box = null; mapSay('地圖載入失敗，請重新整理再試，或改用「地籍截圖描繪」。', 'warn'); }
     }, 0);
   }
-  const q = h('input', { type: 'text', id: 'mapFind', value: MAPV.q, placeholder: '東明段 472、坐標，或 Google 地圖連結', 'aria-label': '找位置' });
+  const q = h('input', { type: 'text', id: 'mapFind', value: MAPV.q, placeholder: findHint(S.county), 'aria-label': '找位置' });
   q.addEventListener('input', () => { MAPV.q = q.value; });
-  const opt = c => h('option', { value: c, text: c, selected: c === S.county }), sel = h('select', { 'aria-label': '縣市' }, h('optgroup', { label: '可以直接點' }, ['臺北市', '桃園市', '新竹市', '臺中市', '彰化縣'].map(opt)),
+  const opt = c => h('option', { value: c, text: c, selected: c === S.county }), sel = h('select', { 'aria-label': '縣市' }, h('optgroup', { label: '可以直接點' }, DIRECT.map(opt)),
     h('optgroup', { label: '從國土測繪中心帶回' }, ['新北市', '基隆市', '新竹縣', '苗栗縣', '南投縣', '雲林縣', '嘉義市', '嘉義縣', '臺南市', '高雄市', '屏東縣', '宜蘭縣', '花蓮縣', '臺東縣'].map(opt)));
   sel.addEventListener('change', () => { leaveMap(); S.county = sel.value; save(); render(); if (MAPV.map) MAPV.map.go(...placeAt(MAPV.mod, S.county)); });
   const [bar, why] = mapBar();
   return h('div', {}, h('form', { class: 'find', onsubmit: ev => { ev.preventDefault(); void findOnMap(q.value); } }, sel, q, h('button', { type: 'submit' }, '找位置')),
-    nlscBar(), bar, MAPV.box, h('p', { id: 'mapMsg', class: 'note ' + MAPV.cls, 'aria-live': 'polite', text: MAPV.say }),
+    nlscBar(), bar, h('p', { id: 'mapMsg', class: 'msg ' + MAPV.cls, 'aria-live': 'polite', text: MAPV.say }), MAPV.box,
     MAPV.found.length ? h('div', { class: 'row', id: 'mapFound' }, MAPV.found.map(p => h('button', { type: 'button', class: 'small', onclick: () => { MAPV.found = []; if (!S.picks.some(x => x.key === p.key)) togglePick(p); else render(); MAPV.map.fit([p]); } }, `${p.town || (p.code ? '段碼 ' + p.code : '')} ${pickName(p)}（${fmt(p.area)} m²）`))) : null, why);
 }
 function sendBase() {   // 交給表單；另一邊如果也有基地，之後換過去要重新套用

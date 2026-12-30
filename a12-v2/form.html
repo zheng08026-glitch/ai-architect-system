@@ -633,7 +633,7 @@ function held() {   // 上傳了截圖卻沒按「用這個基地」：往下走
 const toTool = m => { const f = document.getElementById('toolFrame'); if (toolWin && f && f.contentWindow === toolWin) toolWin.postMessage(m, location.origin); };
 function toolFrame() {
   toolPending = toolReading = false;
-  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261230-nlsc', start: pickMode === 'map' ? 'map' : 'file' });
+  const q = new URLSearchParams({ embed: 'aias', draft: DRAFT_KEY, v: '20261230-nlsc2', start: pickMode === 'map' ? 'map' : 'file' });
   const f = h('iframe', { class: 'tool', id: 'toolFrame', title: '基地與地籍', src: 'site-parcels.html?' + q });
   f.addEventListener('load', () => {   // 同網域：高度跟著內容，不要兩層捲軸
     toolWin = f.contentWindow; toTool({ type: 'a12:panel-state', available: panelOn });
