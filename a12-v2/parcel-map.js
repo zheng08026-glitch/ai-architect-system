@@ -164,23 +164,24 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
   const ll = R => R.map(q => { const w = toWgs84(q[0], q[1]); return [w[1], w[0]]; });
   let seen = [], area = null, where = '', stop = null, credit = '', turn = Promise.resolve(), epoch = 0, left = 0, taps = new AbortController();   // turn：點擊依序處理；epoch：換縣市或換來源時加一，之前的點擊作廢
   const label = (p, on) => { const w = toWgs84(...labelPoint(p)); return L.marker([w[1], w[0]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pno' + (on ? ' on' : ''), html: `<span>${p.no}</span>`, iconSize: [0, 0] }) }); };   // p.no 只會是數字和「-」
-  function redraw() {   // 選到的：基地紅
+  function redraw() {   // 選到的：基地紅；邊線看不太清楚、會員還沒對過的：橘
     gPick.clearLayers(); const ps = picked(), keys = new Set(ps.map(p => p.key));
-    for (const p of ps) { gPick.addLayer(L.polygon(p.rings.map(ll), { color: '#b3261e', weight: 3, fillColor: '#b3261e', fillOpacity: .22, interactive: false })); gPick.addLayer(label(p, true)); }
+    for (const p of ps) { const color = p.ask ? '#ef7d00' : '#b3261e'; gPick.addLayer(L.polygon(p.rings.map(ll), { color, weight: 3, fillColor: color, fillOpacity: p.ask ? .12 : .22, interactive: false })); gPick.addLayer(label(p, true)); }
     gNo.clearLayers(); if (map.getZoom() >= 19 && seen.length && !seen[0].shot) for (const p of seen) if (!keys.has(p.key) && p.drawn > (map.getZoom() >= 20 ? 12 : 45)) gNo.addLayer(label(p));
   }
-  function lines() { gLines.clearLayers(); for (const p of seen) if (!p.open) gLines.addLayer(L.polygon(p.rings.map(ll), { color: '#2f6690', weight: 1.2, fill: false, interactive: false })); redraw(); }
+  function lines() { gLines.clearLayers(); for (const p of seen) if (!p.open) gLines.addLayer(L.polygon(p.rings.map(ll), p.ask ? { color: '#ef7d00', weight: 1.4, dashArray: '4 3', fill: false, interactive: false } : { color: '#2f6690', weight: 1.2, fill: false, interactive: false })); redraw(); }
   function cite(county) { const c = COUNTIES[county]; if (credit) map.attributionControl.removeAttribution(credit); credit = c ? `地籍圖：${c.by}` : ''; if (credit) map.attributionControl.addAttribution(credit); }
   async function place(lon, lat, signal) {   // 目前在哪個縣市；國土測繪中心沒回應時，只有一個可能的縣市才用
     try { const r = await countyAt(lon, lat, signal); if (r.county) return r.county; } catch (e) { if (signal && signal.aborted) throw e; }
     const c = boxCounties(lon, lat); return c.length === 1 ? c[0] : '';
   }
   const none = c => PLACES[c] ? `這裡還沒有${c}的地籍線：先按上面的「① 開地籍圖」，再按「② 帶回畫面」。` : `${c || '這個位置'}還不能在地圖上點，請改用「地籍截圖描繪」。`;
+  const TWO = '這一塊裡面有兩個地號，中間的線被字蓋住，分不開。這幾筆請改用「地籍截圖描繪」自己描。';
   let shot = null, photo = null;   // shot：從國土測繪中心帶回來的畫面，蓋到的範圍用它的地籍線
   async function load() {
     const b = map.getBounds(), c = map.getCenter();
     if (map.getZoom() < LINES_ZOOM) { if (stop) stop.abort(); seen = []; area = null; lines(); say('再放大一點，就會出現地籍線和地號。'); return; }
-    if (shot && shot.area.contains(c)) { if (stop) stop.abort(); if (seen === shot.parcels) { redraw(); return; } seen = shot.parcels; area = null; lines(); say('點一下地號就加入基地；再點一次移除。'); return; }
+    if (shot && shot.area.contains(c)) { if (stop) stop.abort(); if (seen === shot.parcels) { redraw(); return; } seen = shot.parcels; area = null; lines(); say('點一下地號就加入基地；再點一次移除。' + (seen.some(p => p.ask && !p.open) ? '橘色虛線的地，邊線看不太清楚，加入後要對一下。' : '')); return; }
     if (area && area.contains(b)) { redraw(); return; }
     if (stop) stop.abort(); const my = stop = new AbortController();
     say('地籍線載入中…');
@@ -199,8 +200,9 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     try {
       const onShot = !!shot && shot.area.contains([lat, lng]), mine = picked().find(x => inParcel(e, n, x)); let p = mine || (onShot ? shot.parcels : seen.filter(x => !x.shot)).find(x => inParcel(e, n, x));   // 看按在哪裡決定用哪一份，不看畫面中心
       if (!mine && p && p.shot) {   // 帶回來的畫面：這時候才讀地號
-        if (p.open) return say('這一筆的地籍線在畫面上不完整（被視窗、標記或文字蓋住）。請在國土測繪中心的網站把地圖移開一點再帶回一次，或改用截圖貼上（Ctrl+V），線會比較清楚。', 'warn');
-        const r = p.read(); if (r.more) return say('這一塊裡面看到兩個地號，中間的線可能被文字蓋住。請在國土測繪中心的網站把地圖移動一下再帶回一次，或改用截圖貼上（Ctrl+V）。', 'warn'); p.no = r.no;
+        if (p.two) return say(TWO, 'warn');
+        if (p.open) return say('這一筆的地籍線在畫面上不完整（被視窗、標記或文字蓋住）。請改用截圖貼上（Ctrl+V），線會比較清楚；還是不行，這一筆就用「地籍截圖描繪」自己描。', 'warn');
+        const r = p.read(); if (r.two) return say(TWO, 'warn'); if (r.more) p.more = p.ask = true; p.no = p.more ? '' : r.no;
       }
       if (!p && onShot) return say('這一筆沒有整筆在帶回的畫面裡。請在國土測繪中心的網站把整筆移到畫面中間，再帶回一次。', 'warn');
       if (!p) {
@@ -238,5 +240,5 @@ export async function createMap(box, { picked, toggle, say, start, wait = () => 
     }
     await load(); return '';
   }
-  return { map, redraw, fit, setShot, center: () => { const c = map.getCenter(); return [c.lng, c.lat]; }, cancel, go: (lon, lat) => map.setView([lat, lon], 19), resize: () => map.invalidateSize() };
+  return { map, redraw, fit, setShot, sees: p => !!shot && ll(p.rings[0]).every(q => shot.area.contains(q)), parcels: () => shot ? shot.parcels : [], center: () => { const c = map.getCenter(); return [c.lng, c.lat]; }, cancel, go: (lon, lat) => map.setView([lat, lon], 19), resize: () => map.invalidateSize() };
 }

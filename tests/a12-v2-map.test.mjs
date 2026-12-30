@@ -81,13 +81,13 @@ test('the number query follows the field types of the service, and quotes in the
 
 // ---------- picked parcels → one site ----------
 const core = page.slice(page.indexOf('function shoelace'), page.indexOf('const TR = { img'));
-const SHELL = ['leaveMap', 'syncMap', 'openRings', 'pickGeo', 'mapIssues', 'togglePick', 'fillZone', 'setMode', 'useGeo', 'mapSay', 'mapCounty', 'findOnMap', 'sentKey', 'sendBase', 'carried', 'current'];
+const SHELL = ['leaveMap', 'recheck', 'askNotes', 'syncMap', 'openRings', 'pickGeo', 'mapIssues', 'togglePick', 'fillZone', 'setMode', 'useGeo', 'mapSay', 'mapCounty', 'findOnMap', 'sentKey', 'sendBase', 'carried', 'current'];
 function sheet(state = {}) {   // the page's own functions on a synthetic list; what it draws and sends is only counted
   const S = { rows: [], mode: 'map', geo: null, rescale: false, pending: false, picks: [], side: null, last: 'dxf', county: '新竹市', ...state }, log = { cancel: 0, drawn: 0, sent: [] };
   const MAPV = { map: { cancel: () => log.cancel++, fit() {}, redraw() {}, go() {} }, mod: { COUNTIES: M.COUNTIES, parseQuery: M.parseQuery, zoneAt: async () => '' }, say: '', cls: '', found: [], q: '', seq: 0, look: false, wait: 0 };
   const win = { parent: { postMessage: m => log.sent.push(m) } };
   const run = new Function('S', 'MAPV', 'document', 'window', 'location', 'log', `const save = () => {}, render = () => { log.drawn++; }, updateResults = () => {}, keepTyping = () => {}, rebind = () => {}, TR = {}, blockers = () => log.block || [];
-${core}\n${page.match(/^const pickName = .*$/m)[0]}\n${SHELL.map(grab).join('\n')}\nreturn { ${SHELL.join(', ')} };`)(S, MAPV, { getElementById: id => id === 'chk' ? { scrollIntoView() {} } : null, querySelector: () => null }, win, { origin: 'x' }, log);
+${core}\n${page.match(/^const pickName = .*$/m)[0]}\n${page.match(/^const CUT = .*$/m)[0]}\n${page.match(/^const unsure = .*$/m)[0]}\n${page.match(/^const alike = .*$/m)[0]}\nconst h = (tag, attrs, ...kids) => ({ tag, ...attrs, kids });\n${SHELL.map(grab).join('\n')}\nreturn { ${SHELL.join(', ')} };`)(S, MAPV, { getElementById: id => id === 'chk' ? { scrollIntoView() {} } : null, querySelector: () => null }, win, { origin: 'x' }, log);
   return { S, MAPV, log, ...run };
 }
 const drawn = rings => Math.abs(rings.reduce((a, R) => a + R.reduce((s, q, i) => { const w = R[(i + 1) % R.length]; return s + (q[0] - R[0][0]) * (w[1] - R[0][1]) - (w[0] - R[0][0]) * (q[1] - R[0][1]); }, 0) / 2, 0));
@@ -291,6 +291,35 @@ test('the steps for the other counties can be read in the dark and in the light,
 test('the first line of the panel says why no line is drawn, for every kind of place', () => {
   const head = (need, where, has) => new Function('MAPV', grab('nlscHead') + ' return nlscHead();')({ need, where, has, mod: M });
   assert.match(head(true, '新北市', false), /^新北市的地籍線不會自動出現，要照 ①② 兩步帶回來/); assert.match(head(true, '新北市', true), /換到別的位置/); assert.match(head(true, '澎湖縣', false), /還不能帶回/); assert.match(head(true, '', false), /^這裡的地籍線/); assert.match(head(false, '臺北市', false), /沒有或太舊/);
+});
+test('a parcel the program is not sure of: orange, and the site cannot be used before the member has looked', async () => {   // found in 新北: a wrong shape was taken without a word
+  const t = sheet({ county: '新北市' }), from = (no, x, ask, more) => ({ ...lot(no, x), shot: true, ...(ask ? { ask } : {}), ...(more ? { more } : {}) });
+  t.togglePick(from('101', 0)); assert.deepEqual(t.mapIssues(), []); t.togglePick(from('102', 10, true)); assert.match(t.MAPV.say, /邊線看不太清楚.*橘色的框/); assert.equal(t.mapIssues().length, 1); assert.match(t.mapIssues()[0], /橘色的 1 筆，邊線還沒對過/);
+  t.togglePick(from('102', 10, true)); assert.deepEqual([t.S.picks.length, t.mapIssues()], [1, []], 'taken out again'); t.togglePick(from('103', 10, true, true)); assert.match(t.MAPV.say, /看到兩個地號，可能是兩筆黏在一起/);
+  const notes = q => q.askNotes().filter(Boolean), press = q => notes(q)[0].kids.find(k => k.id === 'askBtn'); t.MAPV.map.sees = p => p.no !== '105'; assert.equal(press(t).kids[0], '橘色的框都對'); assert.match(grab('mapBar'), /\.\.\.askNotes\(\)/);
+  press(t).onclick(); assert.deepEqual(t.mapIssues(), []); assert.equal(t.S.pending, true); assert.equal(t.S.geo.parcels.length, 2); assert.equal(notes(t).length, 0);
+  t.togglePick(from('105', 20, true)); t.togglePick(from('106', 30, true)); let two = notes(t); assert.equal(two.length, 2); assert.equal(press(t).kids[0], '這張畫面裡橘色的 1 筆都對'); assert.match(two[1].text, /橘色的 1 筆.*那裡的畫面不在這裡/);   // two orange parcels in two pictures: each is confirmed with its own
+  press(t).onclick(); assert.deepEqual(t.S.picks.filter(p => p.ask).map(p => p.no), ['105']); t.MAPV.map.sees = () => true; press(t).onclick(); assert.deepEqual(t.mapIssues(), []); t.togglePick(from('105', 20)); t.togglePick(from('106', 30));
+  t.togglePick(from('104', 20, true)); assert.equal(t.mapIssues().length, 1, 'the next one asks again');
+  const b = await board('新北市');
+  try {
+    const at = [25.01, 121.515], say = async over => { b.picks.length = 0; const q = b.picture(at); Object.assign(q.parcels[0], over); await b.m.setShot(q); await b.tap(...at); return [b.picks.length, b.said.at(-1), b.picks[0]]; }; await b.move(at);
+    let r = await say({ open: true, two: true }); assert.equal(r[0], 0); assert.match(r[1], /兩個地號.*地籍截圖描繪/); r = await say({ open: true }); assert.equal(r[0], 0); assert.match(r[1], /不完整.*地籍截圖描繪/);
+    r = await say({ ask: true }); assert.equal(r[0], 1); assert.equal(r[2].ask, true); assert.equal(r[2].no, '12'); r = await say({ read: () => ({ no: '', more: true, two: true }) }); assert.equal(r[0], 0); assert.match(r[1], /兩個地號.*地籍截圖描繪/); r = await say({ read: () => ({ no: '12', more: true }) }); assert.deepEqual([r[0], r[2].ask, r[2].more, r[2].no], [1, true, true, '']);
+  } finally { b.end(); }
+  assert.match(source, /color = p\.ask \? '#ef7d00' : '#b3261e'/); assert.match(source, /if \(!p\.open\) gLines\.addLayer\([^\n]*p\.ask \? \{ color: '#ef7d00'/);
+});
+test('parcels cut from an older picture, or by an older version, are compared again before the site is used', () => {   // found in review: a draft kept the wrong shape, and one press said yes to a picture that was gone
+  const from = (no, x, wide = 10, more = {}) => ({ key: 'n' + no + x, county: '新北市', town: '', sec: '甲段', no, area: wide * 30, areaKind: 'map', drawn: wide * 30, rings: [box(x, 0, wide, 30)], shot: true, ...more }), t = sheet({ county: '新北市' }), now = []; let there = true;
+  Object.assign(t.MAPV.map, { sees: () => there, parcels: () => now }); t.togglePick(from('101', 0, 20)); assert.equal(t.S.picks[0].cut, 3); assert.deepEqual(t.mapIssues(), []);
+  now.push(from('101', 0), from('102', 10)); t.recheck(); assert.equal(t.S.picks[0].off, true, 'the new picture has two parcels there'); assert.match(t.MAPV.say, /已選的 1 筆和這次的畫面切得不一樣/); assert.match(t.mapIssues()[0], /請移除再重新點/); assert.equal(t.askNotes().filter(Boolean).length, 0, 'no button says yes to it');
+  now.splice(0, 2, from('101', 0, 20)); t.recheck(); assert.deepEqual([t.S.picks[0].ask, t.S.picks[0].off, t.mapIssues()], [undefined, undefined, []], 'the same shape, and clear'); now[0].ask = true; t.recheck(); assert.equal(t.S.picks[0].ask, undefined, 'already confirmed'); now[0].open = true; t.recheck(); assert.deepEqual([t.S.picks[0].ask, t.S.picks[0].off], [true, undefined], 'covered this time: only asked'); now[0].two = true; t.recheck(); assert.equal(t.S.picks[0].off, true);
+  now.splice(0, 1, { ...from('101', 0), rings: [box(2.5, -5, 15, 40)], drawn: 600 }); t.recheck(); assert.equal(t.S.picks[0].off, true, 'the same middle and the same area, another shape'); delete t.S.picks[0].off;
+  delete t.S.picks[0].ask; there = false; t.recheck(); assert.equal(t.S.picks[0].ask, undefined, 'another place: nothing to compare with');
+  const draft = page.match(/^try \{ const s = JSON\.parse\(localStorage.*$/m)[0], open = picks => new Function('localStorage', 'KEY', 'CUT', `let S = { rows: [], mode: 'dxf', picks: [] };\n${draft}\nreturn S;`)({ getItem: () => JSON.stringify({ rows: [], mode: 'map', picks }) }, 'k', 3);
+  const old = open([{ no: '1', from: 'nlsc' }, { no: '2', from: 'nlsc', cut: 3 }, { no: '3' }]); assert.deepEqual(old.picks.map(p => !!p.ask), [true, false, false]); assert.equal(old.pending, true); assert.equal(open([{ no: '3' }]).pending, undefined);
+  assert.match(page, /mapCounty\(c\); if \(S\.picks\.some\(p => p\.from\)\) recheck\(\);/); assert.match(page, /MAPV\.map\.setShot\(null\); paintNlsc\(\); updateMapBar\(\);/); assert.match(grab('tellForm'), /\|\| unsure\(\) \|\|/, 'the form around it waits too');
+  assert.match(page, /id: 'dxfBtn', disabled: unsure\(\) \? true : null, onclick: \(\) => \{ if \(unsure\(\)\) return;/);
 });
 test('wiring: the first card opens the map, areas from the shape are flagged, and the public pages do not name hosts', () => {
   assert.match(form, /way\('wayMap', MAP_WAY,[^\n]*pickMode === 'map'\)/); assert.match(form, /start: pickMode === 'map' \? 'map' : 'file'/); assert.doesNotMatch(form, /mapReady/);

@@ -75,6 +75,59 @@ test('a boundary under a door number: carried on when it ends at another boundar
   const one = dark(LINES.concat([[turn([186, 58]), turn([186, 121])], [turn([150, 90]), turn([186, 90])]]), 168, 90, 12, 14), up = under(one, 158, 70), low = under(one, 158, 112); assert.notEqual(up, low); assert.ok(!up.open && !low.open && Math.abs(area(up.at) / (36 * 32) - 1) < 0.05, area(up.at));
   const two = dark(LINES, 222, 90, 17, 24), l = under(two, 200, 70), r = under(two, 250, 70); assert.ok(l !== r || l.open);
 });
+const STRIPS = LINES.slice(0, 5).concat(LINES.slice(5).filter((_, i) => i !== 1), [[turn([68, 0]), turn([68, 262])], [turn([78, 0]), turn([78, 262])], [turn([88, 0]), turn([88, 262])]]);   // three lots 10 px wide (under 3 m), side by side, where one boundary of the grid was
+const doubt = p => p.open || p.two || p.ask, tag = (no, x, y) => [no, ...turn([x, y])];
+test('strips narrower than their numbers: cut at their boundaries, never at the strokes of a number, never joined with the lot beside them', () => {   // found in 新北 中正段: tapping 954 took the strip next to it, and strokes of 952 had cut a third one
+  for (const [big, zoom, soft] of [[false, 1, false], [true, 1, false], [true, 1.5, true], [false, 1.5, true]]) {
+    const nos = YS.slice(0, 4).flatMap((y, r) => [tag(String(951 + r), 73, y + 16), tag(`${956 + r}-1`, 83, y + 42), tag(String(120 + r), 34, y + 29), tag(String(130 + r), 119, y + 29)]), pic = shot(overlay(STRIPS, nos, big), zoom), { list } = parcels(soft ? half(pic) : pic, zoom), say = `${big ? 'wide' : 'narrow'} ${zoom} ${soft ? 'shared' : ''}`; let sure = 0;
+    for (let r = 0; r < 4; r++) { const high = YS[r + 1] - YS[r], [l, a, b, c] = [30, 73, 83, 119].map(x => under(list, x, YS[r] + 30)); assert.equal(new Set([l, a, b, c]).size, 4, `${say}: four lots in row ${r}`);
+      for (const [q, wide] of [[l, 68], [a, 10], [b, 10], [c, 62]]) { const near = Math.abs(area(q.at) / (wide * high) - 1) < (wide > 20 ? 0.03 : 0.15); assert.ok(near || doubt(q), `${say}: row ${r}, ${area(q.at).toFixed(0)} for ${wide * high}`); if (near && !doubt(q)) sure++; } }
+    assert.ok(sure >= 12, `${say}: ${sure} of 16 can be tapped without a question`);
+  }
+});
+test('a short boundary across a strip, under the number of the lot beside it: still a boundary, or a question, never silently one lot', () => {
+  for (const [big, zoom] of [[true, 1], [true, 1.5], [false, 1]]) for (const slip of [-5, -2, 0, 3, 7]) {
+    const { list } = parcels(shot(overlay(STRIPS.concat([[turn([68, 90]), turn([78, 90])]]), [tag('954', 73, 72), tag('957', 73, 108), tag('956-1', 84, 90 + slip)], big), zoom), zoom), up = under(list, 73, 66), low = under(list, 73, 114);
+    if (up === low) assert.ok(doubt(up), `${big} ${zoom} ${slip}: joined and silent`); else for (const [q, high] of [[up, 32], [low, 31]]) assert.ok(doubt(q) || Math.abs(area(q.at) / (10 * high) - 1) < 0.15, `${big} ${zoom} ${slip}: ${area(q.at)}`);
+  }
+});
+test('a boundary of which only bits are left: a question on that parcel, not two lots taken as one', () => {   // found in review: something lay over the middle of a short boundary and over one of the two numbers
+  const strip = LINES.slice(0, 5).concat(LINES.slice(5).filter((_, i) => i !== 1), [[turn([68, 0]), turn([68, 262])], [turn([91, 0]), turn([91, 262])]]), nos = [tag('726', 80, 74)];
+  for (const [name, bits] of [['both ends', [[68, 71.5], [87.5, 91]]], ['the middle', [[76, 83]]]]) for (const zoom of [1, 1.5]) {
+    const { list } = parcels(shot(overlay(strip.concat(bits.map(([p, q]) => [turn([p, 90]), turn([q, 90])])), nos, true), zoom), zoom), up = under(list, 74, 66), low = under(list, 74, 114); assert.ok(up !== low || doubt(up), `${name} ${zoom}`); const beside = under(list, 34, 74); assert.ok(!beside.open && !beside.two);
+  }
+});
+test('a corner of the boundary under a dark label: not drawn straight through the label without a question', () => {   // found in review
+  const src = { ...B, data: B.data.slice() }, [u, v] = turn([186, 90]).map(Math.round), bend = LINES.slice(0, 5).concat(LINES.slice(5).filter((_, i) => i !== 2)), nos = [tag('512', 110, 90), tag('513', 190, 114)]; fill(src, u - 20, v - 14, 60, 34, [70, 70, 70]);
+  const at = overlay(bend.concat([[turn([150, 0]), turn([150, 58])], [turn([150, 121]), turn([150, 262])], [turn([186, 58]), turn([186, 74])], [turn([150, 90]), turn([164, 90])], [turn([150, 90]), turn([150, 121])]]), nos, true);
+  const { list } = parcels(shot(at, 1, src), 1, src), l = under(list, 120, 74), r = under(list, 200, 116), right = 72 * 63 - 36 * 32, left = 76 * 63 + 36 * 32;
+  assert.ok(l === r ? doubt(l) : (doubt(l) || Math.abs(area(l.at) / left - 1) < 0.02) && (doubt(r) || Math.abs(area(r.at) / right - 1) < 0.02), `${area(l.at) | 0} for ${left}, ${area(r.at) | 0} for ${right}`);
+});
+test('a number with four digits after the dash is one number, not two parcels', () => {   // found in review
+  const { list } = parcels(shot(overlay(LINES, [tag('2134-1098', 186, 90), tag('2134-109', 260, 90)]))), a = under(list, 186, 70), b = under(list, 260, 70); assert.ok(!doubt(a) && !doubt(b)); for (const [p, no] of [[a, '2134-1098'], [b, '2134-109']]) assert.ok(['', no].includes(p.read().no), p.read().no);
+});
+test('rows of numbers that touch each other are read in seconds, not minutes', () => {   // found in review: every start of a long chain was tried to its very end
+  const nos = [], lines = []; for (let y = 6; y < 250; y += 14) { lines.push([turn([0, y - 7]), turn([560, y - 7])]); for (let x = 9; x < 550; x += 18) nos.push([String(100 + nos.length), Math.round(X0 + 90 + x), Math.round(Y0 + 90 + y)]); }
+  const t = Date.now(), { list } = parcels(shot(overlay(LINES, nos, true)), 1); assert.ok(Date.now() - t < 12000, `${Date.now() - t} ms`); assert.ok(Array.isArray(list));
+});
+test('a row of lots as narrow as in 新北 中正段: each can be tapped or carries a question, and none is silently wrong', () => {   // drawn after the member's photos: 960 (14 px wide, its number 18 px, a door number on its edge) was refused, 957-1 was cut by strokes, 954 took the strip beside it
+  const V = [60, 66.5, 77.5, 82, 96, 110, 128, 146], cuts = [[66.5, 77.5, 94], [82, 96, 86]], lines = LINES.slice(0, 5).concat(LINES.slice(5).filter((_, i) => i !== 1 && i !== 2), V.map(x => [turn([x, 58]), turn([x, 121])]), cuts.map(([p, q, y]) => [turn([p, y]), turn([q, y])]));
+  const nos = [tag('956-1', 72, 76), tag('957-1', 72, 107), tag('959', 89, 71), tag('960', 89, 103), tag('961', 103, 86), tag('962', 119, 80), tag('963', 137, 78), tag('964', 184, 88), tag('950', 30, 90)];
+  const lots = [[0, 60, 58, 121], [60, 66.5, 58, 121], [66.5, 77.5, 58, 94], [66.5, 77.5, 94, 121], [77.5, 82, 58, 121], [82, 96, 58, 86], [82, 96, 86, 121], [96, 110, 58, 121], [110, 128, 58, 121], [128, 146, 58, 121], [146, 222, 58, 121]];
+  const src = { ...B, data: B.data.slice() }; for (const [x, y] of [[84, 97], [133, 88], [40, 104]]) { const [u, v] = turn([x, y]).map(Math.round); for (let j = 0; j < 10; j += 3) fill(src, u, v + j, 11, 1, [92, 92, 92]); for (let i = 0; i < 12; i += 4) fill(src, u + i, v, 1, 10, [92, 92, 92]); }   // door numbers
+  for (const [zoom, soft] of [[1.5, false], [1.8, false], [1.25, true], [1.8, true]]) {
+    const pic = shot(overlay(lines, nos, true), zoom, src), { list } = parcels(soft ? half(pic) : pic, zoom, src), say = `${zoom}${soft ? ' shared' : ''}`; let sure = 0;
+    for (const [x0, x1, y0, y1] of lots) { const hit = list.filter(p => P.inRing(...turn([(x0 + x1) / 2, (y0 + y1) / 2 + 4]), p.at)); assert.equal(hit.length, 1, `${say}: ${x0},${y0}`); const q = hit[0], wide = x1 - x0, near = Math.abs(area(q.at) / (wide * (y1 - y0)) - 1) < (wide > 12 ? 0.1 : 0.25); assert.ok(near || doubt(q), `${say}: ${x0},${y0} is ${area(q.at).toFixed(0)} for ${wide * (y1 - y0)}`); if (near && !q.open && !q.two) sure++; }
+    const own = under(list, 89, 112); assert.ok(!own.open && !own.two && Math.abs(area(own.at) / (14 * 35) - 1) < 0.1, `${say}: 960 is ${area(own.at).toFixed(0)}`); assert.ok(sure >= 9, `${say}: ${sure} of 11`);
+  }
+});
+test('numbers of two lots that touch each other are told apart, two numbers in one lot are refused, no number is a question', () => {
+  const y = 90, { list } = parcels(shot(overlay(LINES, [tag('584', 214.5, y), tag('583', 229.5, y), tag('410', 330, 82), tag('411', 350, 104), tag('500', 34, y)]))), at = x => under(list, x, 70);
+  assert.ok(!doubt(at(180)) && !doubt(at(260)), '584583 is 584 and 583'); assert.ok(at(330).two && !at(180).two, 'two numbers'); assert.ok(at(420).ask && !at(420).open && !at(420).two, 'no number'); assert.ok(!doubt(at(20)));
+});
+test('the site zoomed in one more step (its last step only draws the same picture twice as large)', () => {
+  const { T, list } = parcels(shot(full, 2), 1); assert.ok(Math.abs(T.k - 0.5) < 0.002); assert.equal(list.length, 28); assert.ok(list.filter(doubt).length <= 1);
+});
 test('two maps pasted side by side: only the one that lies on the base map can be tapped', () => {
   const cap = shot(full), other = shot(full, 1, base(11)); for (let j = 0; j < CH; j++) for (let i = 440; i < CW; i++) for (let k = 0; k < 3; k++) cap.data[4 * (j * CW + i) + k] = other.data[4 * (j * CW + i) + k];
   const { list } = parcels(cap); for (const c of [0, 1, 2, 3]) assert.ok(!cell(list, 1, c)[0].open, `left ${c}`); for (const c of [5, 6]) for (const r of [0, 1, 2, 3]) { const hit = cell(list, r, c); assert.ok(!hit.length || hit[0].open, `right ${r},${c}`); }
@@ -142,6 +195,6 @@ test('the link opens the public site at this place, and nothing but the free bas
 test('the page: every county is either open data or brought back, and the picture way is offered in both', () => {
   const all = [...Object.keys(P.COUNTIES), ...Object.keys(P.PLACES)]; assert.equal(all.length, 19); assert.equal(new Set(all).size, 19);
   assert.ok(page.includes(`{ label: '從國土測繪中心帶回' }, ['${Object.keys(P.PLACES).join("', '")}'].map(opt)`)); for (const at of Object.values(P.PLACES)) assert.ok(at[0] > 120 && at[0] < 122 && at[1] > 22 && at[1] < 25.3);
-  assert.match(mapSource, /這裡還沒有\$\{c\}的地籍線：先按上面的「① 開地籍圖」/); assert.match(mapSource, /if \(p\.open\) return say\(/); assert.match(mapSource, /if \(r\.more\) return say\(/);
+  assert.match(mapSource, /這裡還沒有\$\{c\}的地籍線：先按上面的「① 開地籍圖」/); assert.match(mapSource, /if \(p\.open\) return say\(/); assert.match(mapSource, /if \(p\.two\) return say\(/); assert.match(mapSource, /if \(r\.more\) p\.more = p\.ask = true/);
   const raw = readFileSync(new URL('../a12-v2/site-parcels.html', import.meta.url), 'utf8'), crlf = raw.split('\r\n').length - 1; assert.ok(crlf === 0 || crlf === raw.split('\n').length - 1, 'one kind of line ending');
 });

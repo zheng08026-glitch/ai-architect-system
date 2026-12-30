@@ -132,7 +132,7 @@ export async function mount(host, platform) {
   const shadow = host.attachShadow({ mode: 'open' });
   await new Promise((resolve, reject) => {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261230-nlsc2');
+    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261230-nlsc3');
     link.onload = resolve; link.onerror = () => reject(Error('A12 樣式載入失敗，請重試。'));
     shadow.append(link);
   });
@@ -176,7 +176,7 @@ export async function mount(host, platform) {
   async function loadForm(email, version) {
     const id = await draftId(email);
     if (version !== check) return;
-    const src = asset(`./form.html?v=20261230-nlsc2&embed=aias&draft=${id}`);
+    const src = asset(`./form.html?v=20261230-nlsc3&embed=aias&draft=${id}`);
     if (ui.form.getAttribute('src') !== src) { formReady = false; ui.form.setAttribute('src', src); }
   }
   function unloadForm() { formReady = false; pendingLoad = null; ui.form.removeAttribute('src'); }

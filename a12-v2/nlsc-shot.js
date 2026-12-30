@@ -147,7 +147,7 @@ export function clear(cap, base, T) {
 }
 export function pinkMap(cap, q, ink) {   // 每個像素有多像純洋紅（0–255），放大 q 倍
   const { data, W, H } = cap, own = ink ? cap.ink : cap.m, m = own || new Float32Array(W * H); if (!own) for (let i = 0, p = 0; i < W * H; i++, p += 4) m[i] = Math.max(0, Math.min(data[p], data[p + 2]) - data[p + 1]);
-  if (q === 1) return { m, w: W, h: H };
+  if (q === 1) return { m: m.slice(), w: W, h: H };
   const w = Math.round(W * q), h = Math.round(H * q), o = new Float32Array(w * h);
   for (let y = 0; y < h; y++) { const b = Math.min(H - 1, Math.max(0, (y + 0.5) / q - 0.5)), j = Math.min(H - 2, b | 0), v = b - j; for (let x = 0; x < w; x++) { const a = Math.min(W - 1, Math.max(0, (x + 0.5) / q - 0.5)), i = Math.min(W - 2, a | 0), u = a - i, k = j * W + i; o[y * w + x] = (m[k] * (1 - u) + m[k + 1] * u) * (1 - v) + (m[k + W] * (1 - u) + m[k + W + 1] * u) * v; } }
   return { m: o, w, h };
@@ -164,44 +164,75 @@ function patchy(cap, ring, t) {   // 分成約 11 公尺一格再比一次：畫
     for (let i = 0; i + 1 < cut.length; i += 2) for (let x = Math.max(x0, Math.ceil(cut[i])); x < cut[i + 1] && x < x1; x++) { const k = y * W + x; if (Lb[k] < 0 || c[k] > 0.08) continue; const o = cells[row + Math.min(nx - 1, (x - x0) * nx / (x1 - x0) | 0)], u = Lc[k], v = Lb[k]; o[0]++; o[1] += u; o[2] += v; o[3] += u * u; o[4] += v * v; o[5] += u * v; } }
   return cells.some(([n, a, b, aa, bb, ab]) => { if (n < 200) return false; const va = aa / n - a * a / n / n, vb = bb / n - b * b / n / n; return Math.max(va, vb) >= 60 && (ab / n - a * b / n / n) / Math.sqrt(Math.max(va, 1) * Math.max(vb, 1)) < 0.3; });
 }
-function longLines({ m, w, h }, s, dark, blurred) {   // 沿 96 個方向走，連續 20 個底圖像素（約 5.5 m）以上都在洋紅上的才是地籍線
-  const n = w * h, pink = new Uint8Array(n), soft = new Uint8Array(n), out = new Uint8Array(n), L = 20 * s, far = 40 * s; for (let i = 0; i < n; i++) { pink[i] = m[i] >= 70 ? 1 : 0; soft[i] = m[i] >= 36 ? 1 : 0; }   // soft：半透明的線壓在綠色招牌、藍色店名上會變淡
-  const D = [], N = 96, len = Math.ceil(far) + 1; for (let k = 0; k < N; k++) { const a = k * Math.PI / N, c = Math.cos(a), t0 = Math.sin(a), l = []; for (let t = 1; t <= len; t++) l.push(Math.round(c * t), Math.round(t0 * t)); D.push(l); }
-  const go = (x, y, l, sg) => { let t = 0; for (; t < len; t++) { const u = x + sg * l[2 * t], v = y + sg * l[2 * t + 1]; if (u < 0 || v < 0 || u >= w || v >= h || !pink[v * w + u]) break; } return t; };
-  for (let i = 0; i < n; i++) if (pink[i]) { const x = i % w, y = (i / w) | 0; let best = 0; for (const l of D) { const r = go(x, y, l, 1) + go(x, y, l, -1); if (r > best) best = r; if (r >= far) break; } if (best >= L) out[i] = best >= far ? 2 : 1; }
-  // 一排擠在一起的地號（239-2239-3…）橫著看也有一段連續的洋紅：兩旁都是筆畫的不是線
-  const q = new Int32Array(n), seen = new Uint8Array(n), R = Math.round(4 * s);
-  for (let s0 = 0; s0 < n; s0++) if (out[s0] === 1 && !seen[s0]) {
-    let a = 0, t = 0, on = 0, all = 0; q[t++] = s0; seen[s0] = 1;
-    while (a < t) { const c = q[a++]; for (const d of [c - 1, c + 1, c - w, c + w, c - w - 1, c - w + 1, c + w - 1, c + w + 1]) if (d >= 0 && d < n && out[d] === 1 && !seen[d]) { seen[d] = 1; q[t++] = d; } }
-    for (let k = 0; k < t; k++) for (const [ex, ey] of [[R, 0], [-R, 0], [0, R], [0, -R], [R >> 1, 0], [-(R >> 1), 0], [0, R >> 1], [0, -(R >> 1)]]) { const d = q[k] + ey * w + ex; if (d < 0 || d >= n || out[d]) continue; all++; if (pink[d]) on++; }
-    if (all && on > 0.22 * all) for (let k = 0; k < t; k++) out[q[k]] = 0;
-  }
-  // 短的分界（狹長地中間的一小段）：兩頭都接在地籍線上、中段離線有一點距離的才算；字的筆畫不會兩頭都碰到線，真的碰到時後面的 real() 會再分辨
-  const near = (x, y, r) => { x = Math.round(x); y = Math.round(y); for (let e = -r; e <= r; e++) for (let f = -r; f <= r; f++) { const u = x + f, v = y + e; if (u >= 0 && v >= 0 && u < w && v < h && out[v * w + u]) return true; } return false; }, add = [], alone = [], half = new Map(), r1 = Math.ceil(1.5 * s), r2 = Math.ceil(2 * s);
-  for (let i = 0; i < n; i++) if (pink[i] && !out[i]) { const x = i % w, y = (i / w) | 0; if (near(x, y, r2)) continue; for (const l of D) { const a = go(x, y, l, 1), b = go(x, y, l, -1); if (a + b < 6 * s || a + b >= L) continue; const at = (t, sg) => t ? [x + sg * l[2 * t - 2], y + sg * l[2 * t - 1]] : [x, y], p = at(a, 1), q = at(b, -1), P = near(...p, r1), Q = near(...q, r1); if (!(P || Q) ? a + b < 12 * s : !(P && Q) && a + b < 5 * s) continue;
-      const len2 = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, nx = -(p[1] - q[1]) / len2, ny = (p[0] - q[0]) / len2; let on = 0, all = 0; for (let t = 0.2; t <= 0.8; t += 0.1) for (const e of [2.5, 3.5, 4.5, -2.5, -3.5, -4.5]) { const u = Math.round(q[0] + (p[0] - q[0]) * t + nx * e * s), v = Math.round(q[1] + (p[1] - q[1]) * t + ny * e * s); all++; if (u >= 0 && v >= 0 && u < w && v < h && pink[v * w + u]) on++; } const clean = on <= 0.08 * all; if (!P && !Q) { if (clean) alone.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, nx, ny]); continue; }
-      if (P && Q && !clean) continue;   // 兩旁乾乾淨淨才是分界，兩旁都是筆畫的是字
-      if (!(P && Q)) { const [e, f] = P ? [p, q] : [q, p], key = `${Math.round(e[0] / (3 * s))},${Math.round(e[1] / (3 * s))},${Math.round(Math.atan2(f[1] - e[1], f[0] - e[0]) * 6)}`, o = half.get(key); if (!o || o.len < len2) half.set(key, { len: len2, e, f, clean }); continue; }
-      if (len2 < 10 * s) { const mx = Math.round((p[0] + q[0]) / 2), my = Math.round((p[1] + q[1]) / 2), B = Math.round(11 * s), st = Math.max(1, Math.round(s / 2)); let ink = 0; for (let v = my - B; v <= my + B && ink < 6; v += st) for (let u = mx - B; u <= mx + B; u += st) if (u >= 0 && v >= 0 && u < w && v < h && pink[v * w + u] && !out[v * w + u] && !near(u, v, r2)) ink++; if (ink >= 6) continue; }   // 比字還窄的地：附近有字就分不清
-      for (let t = -b; t <= a; t++) { const [u, v] = at(Math.abs(t), t < 0 ? -1 : 1); add.push(v * w + u); } } }
-  for (const k of add) if (!out[k]) out[k] = 1;
-  // 只看得到半截、另一半被門牌或店名壓住的分界：沿同一方向走到對面的地籍線，看不到的地方都壓著深色文字才接起來
-  const tol = Math.max(1, Math.round(s)), loose = alone.filter(p => !near(p[0], p[1], r2) && alone.some(o => Math.hypot(o[0] - p[0], o[1] - p[1]) < 20 * s && Math.abs(o[2] * p[2] + o[3] * p[3]) < 0.4));   // 四邊都很短、又沒接到別條線的小塊地（看得到互相垂直的兩邊）：切不出來，標成不完整
-  for (const o of [...half.values()].sort((a, b) => b.len - a.len)) {
-    const mid = [(o.e[0] + o.f[0]) / 2, (o.e[1] + o.f[1]) / 2]; if (near(...mid, r2)) continue; const a0 = Math.atan2(o.f[1] - o.e[1], o.f[0] - o.e[0]); let best = null;
-    for (let da = -0.05; da <= 0.0501; da += 0.0125) {
-      const ux = Math.cos(a0 + da), uy = Math.sin(a0 + da); let hit = 0, miss = 0, t = 3 * s, end = 0;
-      for (; t < 150 * s; t++) { const x = Math.round(o.e[0] + ux * t), y = Math.round(o.e[1] + uy * t); if (x < 0 || y < 0 || x >= w || y >= h) break; if (t > o.len && out[y * w + x]) { end = t; break; } let on = false; const w2 = o.clean ? tol : Math.round(0.6 * s); for (let e = -w2; e <= w2 && !on; e++) { const u = Math.round(x - uy * e), v = Math.round(y + ux * e); if (u >= 0 && v >= 0 && u < w && v < h && pink[v * w + u]) on = true; } if (on) hit++; else if (!dark(x, y)) miss++; }
-      if (end && (!best || miss - hit < best.miss - best.hit)) best = { hit, miss, end, ux, uy };
+// 地籍線和地號都是洋紅色：先認出地號的字，把字扣掉，剩下的洋紅就是地界，再短也算。解釋不了的筆畫不猜，圍到的那幾塊標成看不清楚
+const DIRS = 96;
+function rays(len) { const D = []; for (let k = 0; k < DIRS; k++) { const a = k * Math.PI / DIRS, c = Math.cos(a), t0 = Math.sin(a), l = []; for (let t = 1; t <= len; t++) l.push(Math.round(c * t), Math.round(t0 * t)); D.push(l); } return D; }
+function straightRuns({ m, w, h }, s) {   // 每個洋紅像素沿最順的方向能走多遠；連續 40 個底圖像素（約 11 m）以上一定是地籍線
+  const n = w * h, dark = new Uint8Array(n), soft = new Uint8Array(n), sure = new Uint8Array(n), far = 40 * s, D = rays(Math.ceil(far) + 1), len = D[0].length / 2; for (let i = 0; i < n; i++) { dark[i] = m[i] >= 70 ? 1 : 0; soft[i] = m[i] >= 36 ? 1 : 0; }   // soft：半透明的線壓在綠色招牌、藍色店名上會變淡
+  const go = (x, y, l, sg) => { let t = 0; for (; t < len; t++) { const u = x + sg * l[2 * t], v = y + sg * l[2 * t + 1]; if (u < 0 || v < 0 || u >= w || v >= h || !dark[v * w + u]) break; } return t; };
+  const way = new Int8Array(n).fill(-1);   // 先試隔壁像素走得通的方向：同一條線幾乎都一樣
+  for (let i = w + 1; i < n; i++) if (dark[i]) { const x = i % w, y = (i / w) | 0, ok = k => k >= 0 && go(x, y, D[k], 1) + go(x, y, D[k], -1) >= far && (sure[i] = 1, way[i] = k, true); if (ok(way[i - 1]) || ok(way[i - w]) || ok(way[i - w - 1]) || ok(way[i - w + 1])) continue; for (let k = 0; k < DIRS; k++) if (ok(k)) break; }
+  return { dark, soft, sure };
+}
+function inkOf(words, S, w, h, cell) {   // 認出來的字在畫面上蓋到哪裡、有多濃（0–1）
+  const E = new Float32Array(w * h);
+  for (const f of words) {
+    const o = stamp(f.F, f.chars, f.fx, f.fy), g = (i, j) => i < 0 || j < 0 || i >= o.w || j >= o.h ? 0 : o.o[j * o.w + i];
+    for (let y = Math.max(0, Math.floor((f.y - 1 - S.fy) * cell)); y < Math.min(h, Math.ceil((f.y + o.h + 1 - S.fy) * cell)); y++) for (let x = Math.max(0, Math.floor((f.x - 1 - S.fx) * cell)); x < Math.min(w, Math.ceil((f.x + o.w + 1 - S.fx) * cell)); x++) {
+      const X = (x + 0.5) / cell + S.fx - f.x - 0.5, Y = (y + 0.5) / cell + S.fy - f.y - 0.5; let top = 0;
+      for (const e of [-0.4, 0, 0.4]) for (const d of [-0.4, 0, 0.4]) { const a = X + d, b = Y + e, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j; top = Math.max(top, (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v); }
+      if (top > E[y * w + x]) E[y * w + x] = top;
     }
-    if (!o.clean) { if (blurred && best && best.hit >= 0.6 * best.end && best.miss <= 0.05 * best.end && best.end >= 20 * s) loose.push(mid); continue; }   // 夾在兩排字中間：不敢自己切，標成不完整
-    if (o.len < 8 * s) continue;   // 太短的可能只是字的一筆
-    if (best && best.hit >= 0.5 * best.end && best.miss <= 0.08 * best.end) { for (let t = 0; t <= best.end; t += 0.5) { const x = Math.round(o.e[0] + best.ux * t), y = Math.round(o.e[1] + best.uy * t); for (const [e, f] of [[0, 0], [1, 0], [0, 1]]) { const u = x + e, v = y + f; if (u >= 0 && v >= 0 && u < w && v < h) out[v * w + u] = 2; } } }
-    else if (o.len >= 10 * s) loose.push(mid);   // 接不起來：這一塊裡面可能不只一筆
   }
-  const sure = new Uint8Array(n); for (let i = 0; i < n; i++) { sure[i] = out[i] === 2 ? 1 : 0; if (out[i]) out[i] = 1; }
-  return { pink: soft, line: out, sure, dark: pink, loose };
+  return E;
+}
+function walls(M, R, E, s, faint) {   // → { wall, loose：接不起來的線頭, blots：解釋不了的筆畫 [[像素…]…] }
+  const { m, w, h } = M, { dark, soft, sure } = R, n = w * h, word = new Uint8Array(n), wall = new Uint8Array(n), far = 40 * s, D = rays(Math.ceil(far) + 1), len = D[0].length / 2, need = 10 * s, side = 3 * s;
+  for (let i = 0; i < n; i++) if (E[i] > 0.12 && m[i] / 255 <= E[i] + 0.35) word[i] = 1;
+  const ray = (x, y, l, sg) => { let t = 0, own = 0; for (; t < len; t++) { const u = x + sg * l[2 * t], v = y + sg * l[2 * t + 1]; if (u < 0 || v < 0 || u >= w || v >= h) break; const k = v * w + u; if (!dark[k]) break; if (!word[k]) own++; } return [t, own]; };
+  // 一、扣掉字以後還能直直走 10 個底圖像素（比最高的筆畫長）的，是地界；被字壓到的地方要兩頭都接得上
+  const way = new Int8Array(n).fill(-1);
+  for (let i = w + 1; i < n; i++) { if (!dark[i]) continue; if (sure[i] && !word[i]) { wall[i] = 1; continue; } const x = i % w, y = (i / w) | 0, ok = k => { if (k < 0) return false; const [a, p] = ray(x, y, D[k], 1), [b, q] = ray(x, y, D[k], -1); if (p + q < need || (word[i] && (p < side || q < side))) return false; wall[i] = 1; way[i] = k; return true; }; if (ok(way[i - 1]) || ok(way[i - w]) || ok(way[i - w - 1]) || ok(way[i - w + 1])) continue; for (let k = 0; k < DIRS; k++) if (ok(k)) break; }
+  const near = (x, y, r, mask = wall) => { x = Math.round(x); y = Math.round(y); for (let e = -r; e <= r; e++) for (let f = -r; f <= r; f++) { const u = x + f, v = y + e; if (u >= 0 && v >= 0 && u < w && v < h && mask[v * w + u]) return true; } return false; };
+  // 二、剩下的小塊洋紅：兩頭都接著地界的細線是短的分界（截角、窄地中間的一小段）；其他是解釋不了的筆畫
+  const seen = new Uint8Array(n), bits = [], touch = Math.ceil(1.6 * s);
+  for (let i = 0; i < n; i++) if (dark[i] && !wall[i] && !word[i] && !seen[i]) { const q = [i]; seen[i] = 1; for (let a = 0; a < q.length; a++) { const c = q[a], x = c % w; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) { const d = c + e * w + f; if (d < 0 || d >= n || Math.abs(d % w - x) > 1 || seen[d] || !dark[d] || wall[d] || word[d]) continue; seen[d] = 1; q.push(d); } } if (q.length >= 1.5 * s * s) bits.push(q); }
+  const pt = i => [i % w, (i / w) | 0], reach = (q, [x, y]) => { let b = q[0], bd = -1; for (const i of q) { const d = (i % w - x) ** 2 + (((i / w) | 0) - y) ** 2; if (d > bd) { bd = d; b = i; } } return pt(b); }, blots = [], crumbs = [];
+  for (const q of bits) {
+    const a = reach(q, pt(q[0])), b = reach(q, a), L = Math.hypot(a[0] - b[0], a[1] - b[1]), ux = L ? (b[0] - a[0]) / L : 1, uy = L ? (b[1] - a[1]) / L : 0, off = q.reduce((o, i) => Math.max(o, Math.abs((i % w - a[0]) * uy - (((i / w) | 0) - a[1]) * ux)), 0);
+    const ends = near(...a, touch) && near(...b, touch); if (ends && (off < 1.3 * s || q.length < 1.9 * s * (L + s)) && L > 1.5 * s) { for (const i of q) wall[i] = 1; continue; }
+    if (q.length < 3 * s * s) { crumbs.push(q); continue; } if (q.filter(i => near(i % w, (i / w) | 0, Math.ceil(1.3 * s))).length > 0.8 * q.length) continue; blots.push(q);   // 貼著地界的是線本身的毛邊
+  }
+  // 三、線頭：沿著原來的方向穿過字或淡掉的地方，走到下一條地界；兩個線頭也可以在字底下會合成一個角
+  const loose = [], hints = [], dimmed = [], around = i => [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1];
+  for (let round = 0; round < 3; round++) {
+    const { m: bone, list } = thin(wall, w, h), tips = list.filter(i => around(i).reduce((a, j) => a + bone[j], 0) <= 1), half = new Map(); let made = 0; loose.length = hints.length = 0;
+    const put = P => { for (const [x, y] of P) for (const [e, f] of [[0, 0], [1, 0], [0, 1]]) { const u = Math.round(x) + e, v = Math.round(y) + f; if (u >= 0 && v >= 0 && u < w && v < h && !wall[v * w + u]) wall[v * w + u] = 1; } made++; };
+    for (const tip of tips) {
+      const [tx, ty] = pt(tip); if (tx < 3 || ty < 3 || tx > w - 4 || ty > h - 4) continue;
+      const path = [[tx, ty]]; let fork = false; { let front = [tip]; const gone = new Set(front); while (path.length < 12 * s) { const go = [...new Set(front.flatMap(around))].filter(j => bone[j] && !gone.has(j)); if (!go.length) break; if (go.some(a => go.some(b => a !== b && !around(a).includes(b)))) { fork = true; break; } go.forEach(j => gone.add(j)); path.push([go.reduce((a, j) => a + j % w, 0) / go.length, go.reduce((a, j) => a + ((j / w) | 0), 0) / go.length]); front = go; } }
+      const own = new Set([tip]); let front = [tip]; for (let d = 0; d < 12 * s && front.length; d++) { const nx = []; for (const i of front) for (const j of around(i)) if (j >= 0 && j < n && wall[j] && !own.has(j)) { own.add(j); nx.push(j); } front = nx; }
+      const root = path[Math.max(0, path.length - 1 - (fork && path.length > 5 * s ? Math.round(1.5 * s) : 0))], L = Math.hypot(tx - root[0], ty - root[1]), stub = L < 3 * s, far = stub ? 3.5 * s : 60 * s, turn = stub ? 0.5 : 0.1; if (L < 1) continue;   // stub：太短，方向不準，只接旁邊一點點的缺口
+      const a0 = Math.atan2(ty - root[1], tx - root[0]); let best = null, part = null;
+      for (let da = -turn; da <= turn + 0.001; da += turn / 5) {
+        const ux = Math.cos(a0 + da), uy = Math.sin(a0 + da), P = []; let miss = 0, hit = -1, last = 0, dim = 0, blind = 0;
+        for (let t = 1; t < far; t++) { const x = tx + ux * t, y = ty + uy * t, X = Math.round(x), Y = Math.round(y); if (X < 1 || Y < 1 || X >= w - 1 || Y >= h - 1) break; const k = Y * w + X; P.push([x, y]); if (wall[k] && !own.has(k)) { hit = t; break; } let on = false; for (let e = -1; e <= 1 && !on; e++) { const v = Math.round(y + ux * e * 0.7) * w + Math.round(x - uy * e * 0.7); if (soft[v]) on = true; } if (on) { last = t; dim = 0; } else if (!faint(X, Y) || ++dim > 14 * s) miss++; blind = Math.max(blind, dim); if (miss > 1.2 * s) break; }
+        const score = miss + Math.abs(da) * (stub ? 2 : 20); if (hit > 0 && (!best || score < best.score)) best = { score, P, blind }; if (hit < 0 && (!part || last > part.last)) part = { last, P: P.slice(0, last + Math.ceil(1.5 * s)) };
+      }
+      if (best) { put(best.P); if (best.blind > 6 * s) dimmed.push(best.P[best.P.length >> 1].concat(a0)); } else if (stub) hints.push([tx, ty, a0]); else { if (!fork || L > 9 * s) loose.push([tx, ty, L]);   // 掛在線上、不到一個字高的一小截多半是「1」，不算斷線
+        if (part && part.P.length) half.set(tip, part.P); }
+    }
+    const paths = [...half.values()]; for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) { const A = paths[i], B = paths[j]; if (!A || !B || Math.hypot(A[0][0] - B[0][0], A[0][1] - B[0][1]) > 40 * s) continue; let hit = null; for (let a = 0; a < A.length && !hit; a++) for (let b = 0; b < B.length; b++) if (Math.abs(A[a][0] - B[b][0]) < 1.1 && Math.abs(A[a][1] - B[b][1]) < 1.1) { hit = [a, b]; break; } if (hit) { put(A.slice(0, hit[0] + 1)); put(B.slice(0, hit[1] + 1)); paths[i] = null; } }
+    if (!made) break;
+  }
+  // 四、可能有一段隔線不見了：兩個短線頭隔空相對，或一小段直線浮在中間
+  const gaps = [], turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  for (let i = 0; i < hints.length; i++) for (let j = i + 1; j < hints.length; j++) { const [x, y, a] = hints[i], [u, v, b] = hints[j], d = Math.hypot(u - x, v - y), c = Math.atan2(v - y, u - x); if (d < 4 * s || d > 40 * s || turn(a, c) > 0.45 || turn(b, c + Math.PI) > 0.45) continue; let cut = false; for (let t = 2 * s; t < d - 2 * s && !cut; t++) cut = near(x + (u - x) * t / d, y + (v - y) * t / d, 0); if (!cut) gaps.push([(x + u) / 2, (y + v) / 2]); }
+  const bitsNear = blots.concat(crumbs).map(q => [q.reduce((a, i) => a + i % w, 0) / q.length, q.reduce((a, i) => a + ((i / w) | 0), 0) / q.length]);
+  for (const [x, y, a] of hints) for (const [u, v] of bitsNear) { const d = Math.hypot(u - x, v - y), c = Math.atan2(v - y, u - x); if (d < 6 * s || d > 40 * s || turn(a, c) > 0.3) continue; let cut = false; for (let t = 2 * s; t < d - 3 * s && !cut; t++) cut = near(x + (u - x) * t / d, y + (v - y) * t / d, 0); if (!cut) gaps.push([(x + u) / 2, (y + v) / 2]); }
+  for (const q of blots) { const a = reach(q, pt(q[0])), b = reach(q, a), L = Math.hypot(a[0] - b[0], a[1] - b[1]); if (L > 5 * s && q.length < 2.4 * s * (L + s) && q.every(i => Math.abs((i % w - a[0]) * (b[1] - a[1]) - (((i / w) | 0) - a[1]) * (b[0] - a[0])) < 2.2 * s * L)) gaps.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, q[0]]); }
+  for (const [x, y, a] of dimmed) for (const e of [-3, 3]) gaps.push([x - e * s * Math.sin(a), y + e * s * Math.cos(a)]);   // 一整段都在深色的字底下，是猜的：兩邊都要對過
+  return { wall, word, loose: loose.filter(o => o[2] >= 4 * s), blots, gaps };
 }
 function thin(mask, w, h) {   // 細化成一個像素寬，用來找線頭
   const m = mask.slice(); let list = []; for (let i = 0; i < m.length; i++) if (m[i]) { const x = i % w; if (x > 0 && x < w - 1 && i >= w && i < m.length - w) list.push(i); else m[i] = 0; }
@@ -214,21 +245,6 @@ function pins({ data, W, H }, k) {
   for (let i = 0; i < W * H; i++) { if (seen[i] || !red(i % W, (i / W) | 0)) continue; const q = [i]; seen[i] = 1; let x0 = W, x1 = 0, y0 = H, y1 = 0; for (let a = 0; a < q.length; a++) { const x = q[a] % W, y = (q[a] / W) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const [e, f] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = x + e, v = y + f, j = v * W + u; if (u >= 0 && v >= 0 && u < W && v < H && !seen[j] && red(u, v)) { seen[j] = 1; q.push(j); } } }
     const w = (x1 - x0 + 1) * k, h = (y1 - y0 + 1) * k, tip = q.filter(j => ((j / W) | 0) > y1 - 0.12 * (y1 - y0)).map(j => j % W); if (w > 16 && w < 24 && h > 30 && h < 39 && Math.max(...tip) - Math.min(...tip) < 0.4 * (x1 - x0) && q.length * k * k > 0.4 * w * h) out.push([x0, y0, x1 + 1, y1 + 1]); }
   return out;
-}
-function joinEnds({ pink, line }, w, h, s) {   // 截角、圓弧、小轉折比 L 短：從線頭沿著洋紅走，接到別的地籍線或別的線頭。地號的字接在線中間，不會被當成線
-  const near = i => [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1], n = w * h;
-  for (let round = 0; round < 3; round++) {
-    const { m, list } = thin(line, w, h), tips = list.filter(i => near(i).reduce((a, j) => a + m[j], 0) <= 1); let made = 0;
-    for (const tip of tips) {
-      const own = new Set([tip]); let front = [tip]; for (let d = 0; d < 12 * s && front.length; d++) { const nx = []; for (const i of front) for (const j of near(i)) if (j >= 0 && j < n && line[j] && !own.has(j)) { own.add(j); nx.push(j); } front = nx; }
-      const from = new Map([[tip, -1]]), tx = tip % w, ty = (tip / w) | 0; let hit = -1, len = 0; front = [tip];
-      for (; len < 45 * s && front.length && hit < 0; len++) { const nx = []; for (const i of front) { for (const j of near(i)) { if (j < 0 || j >= n || !pink[j] || from.has(j)) continue; const ux = j % w - tx, uy = ((j / w) | 0) - ty; if (own.has(j) && ux * ux + uy * uy > 9 * s * s) continue; from.set(j, i); if (line[j] && !own.has(j)) { hit = j; break; } nx.push(j); } if (hit >= 0) break; } front = nx; }
-      if (hit < 0 || len > 1.45 * Math.hypot(hit % w - tx, ((hit / w) | 0) - ty) + 2) continue;
-      for (let i = hit; i >= 0; i = from.get(i)) { line[i] = 1; for (const j of [i - 1, i + 1, i - w, i + w]) if (j >= 0 && j < n && pink[j]) line[j] = 1; } made++;
-    }
-    if (!made) break;
-  }
-  return line;
 }
 function regions(wall, w, h, min) {   // 線圍起來的每一塊編號；線上的像素分給最近的一塊，兩塊的交界就落在線的中間
   const n = w * h, lab = new Int32Array(n), q = new Int32Array(n), size = [0]; let id = 0;
@@ -320,25 +336,61 @@ function readIn(S, rings) {   // 兩種字都讀，用比較像的那一種；�
   const [a, b] = FACES.map(F => readFace(S, rings, F)).map(r => ({ ...r, top: Math.max(0, ...r.seen.map(o => o.base)) })).sort((x, y) => y.top - x.top);
   const more = a.more || b.more; return b.no && b.no !== a.no ? { ...a, no: '', more } : { ...a, more };
 }
-function readFace(S, rings, F) {   // rings：這一筆的外框和內洞（格子座標）。回傳 { no, more }；more：裡面不只一個地號
-  const ADV = F.adv;
-  const ring = rings[0], xs = ring.map(q => q[0]), ys = ring.map(q => q[1]), x0 = Math.floor(Math.min(...xs)) - 26, x1 = Math.ceil(Math.max(...xs)) + 26, y0 = Math.floor(Math.min(...ys)) - 6, y1 = Math.ceil(Math.max(...ys)) + 6;
-  const inside = (x, y) => { let c = false; for (const R of rings) for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const [a, b] = R[i], [d, e] = R[j]; if ((b > y) !== (e > y) && x < (d - a) * (y - b) / (e - b) + a) c = !c; } return c; };
-  const found = [];
+function fast(S) {   // 掃描用的加總表：壓到地籍線的格子當作不存在（和 match 同一個算法，只是不必每次重加）
+  if (S.sum) return S.sum; const { w, h } = S, W = w + 1, a = new Float64Array(W * (h + 1)), aa = new Float64Array(W * (h + 1)), n = new Int32Array(W * (h + 1)), dot = new Int32Array(W * (h + 1)), v = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let p = 0, q = 0, r = 0, d = 0; for (let x = 0; x < w; x++) { const k = y * w + x, i = (y + 1) * W + x + 1; if (S.on[k]) r++; else { v[k] = S.v[k]; p += v[k]; q += v[k] * v[k]; if (v[k] > 0.35) d++; } a[i] = a[i - W] + p; aa[i] = aa[i - W] + q; n[i] = n[i - W] + r; dot[i] = dot[i - W] + d; } }
+  return S.sum = { a, aa, n, dot, v, W };
+}
+function scan(S, F, x0, x1, y0, y1, inside, many) {   // 這個範圍裡的每一串字（還沒判斷準不準）
+  const ADV = F.adv, found = [], I = fast(S), box = (O, x, y, w, h) => O[(y + h) * I.W + x + w] - O[y * I.W + x + w] - O[(y + h) * I.W + x] + O[y * I.W + x];
+  if (!F.ink) { F.ink = F.one.map(G => { const to = ADV(G.c) + 2, at = [], q = []; let b = 0, bb = 0; for (let j = 0; j < G.h; j++) for (let i = 1; i < to; i++) { const t = G.o[j * G.w + i]; if (t) { at.push(j, i); q.push(t); b += t; bb += t * t; } } return { G, to, at, q, b, bb, n: (to - 1) * G.h }; }); }
+  const lines = [];   // 視窗裡壓到線的格子
   for (let y = Math.max(0, y0); y < Math.min(S.h - 10, y1); y++) for (const fy of F.ys) {
-    const W = (x1 - x0) * 4, best = new Float32Array(W).fill(-1), ch = new Int8Array(W).fill(-1); let any = false;
-    for (const G of F.one) { if (G.fy !== fy) continue; for (let x = Math.max(0, x0); x < Math.min(S.w - G.w, x1); x++) { if (!S.ink[(y + 4) * S.w + x + 2] && !S.ink[(y + 4) * S.w + x + 4]) continue; const v = match(S, G, x, y, 1, ADV(G.c) + 2), k = (x - x0) * 4 + G.fx; if (v > best[k]) { best[k] = v; ch[k] = G.c; any = any || v > 0.7; } } }
+    const W = (x1 - x0) * 4, best = new Float32Array(W).fill(-1), ch = new Int8Array(W).fill(-1), lo = Math.max(0, x0), hi = Math.min(S.w - F.w - 4, x1); let any = false;
+    const tryAll = (x, dash) => {
+      const to = ADV(dash ? 10 : 0) + 2, m = box(I.n, x + 1, y, to - 1, 10), all = (to - 1) * 10; if (all - m < 0.5 * all) return; const n = all - m, a = box(I.a, x + 1, y, to - 1, 10), va = box(I.aa, x + 1, y, to - 1, 10) - a * a / n; if (!(va > 0.02 * n)) return;
+      lines.length = 0; if (m) for (let j = 0; j < 10; j++) for (let i = 1; i < to; i++) if (S.on[(y + j) * S.w + x + i]) lines.push(j, i);
+      for (const K of F.ink) { const G = K.G; if (G.fy !== fy || (G.c === 10) !== dash) continue; let b = K.b, bb = K.bb, ab = 0; for (let t = 0; t < lines.length; t += 2) { const q = G.o[lines[t] * G.w + lines[t + 1]]; b -= q; bb -= q * q; } const vb = bb - b * b / n; if (vb <= 0) continue; const { at, q } = K; for (let t = 0; t < q.length; t++) ab += q[t] * I.v[(y + at[2 * t]) * S.w + x + at[2 * t + 1]]; const v = (ab - a * b / n) / Math.sqrt(va * vb), k = (x - x0) * 4 + G.fx; if (v > best[k]) { best[k] = v; ch[k] = G.c; if (v > 0.7) any = true; } }
+    };
+    for (let x = lo; x < hi; x++) { if (!S.ink[(y + 4) * S.w + x + 2] && !S.ink[(y + 4) * S.w + x + 4]) continue; const n = box(I.dot, x + 1, y + 1, ADV(0), 8); if (n >= 5 && n <= 36) tryAll(x, false); }
+    if (any) for (let x = Math.max(lo, x0 + ADV(0)); x < hi; x++) { let by = false; for (let k = (x - x0 - ADV(0)) * 4 - 2; k < (x - x0 - ADV(0)) * 4 + 5 && !by; k++) by = k >= 0 && best[k] >= 0.55 && ch[k] < 10; if (by) tryAll(x, true); }
     if (!any) continue;
     const V = new Float32Array(W), nx = new Int32Array(W).fill(-1); for (let k = W - 1; k >= 0; k--) { if (best[k] < 0.55) continue; V[k] = best[k] - 0.5; let g = 0; for (let d = -1; d <= 1; d++) { const t = k + 4 * ADV(ch[k]) + d; if (t < W && V[t] > g) { g = V[t]; nx[k] = t; } } V[k] += g; }
-    for (let k = 0; k < W; k++) if (V[k] > 0.3) { const chars = []; for (let t = k; t >= 0; t = nx[t]) chars.push(ch[t]); found.push({ s: V[k], x: x0 + (k >> 2), y, fx: k & 3, fy, chars }); }
+    for (let k = 0; k < W; k++) if (V[k] > 0.3) { const chars = []; for (let t = k; t >= 0 && !(many && chars.length > 8); t = nx[t]) chars.push(ch[t]); found.push({ s: V[k], x: x0 + (k >> 2), y, fx: k & 3, fy, chars }); }
   }
-  found.sort((a, b) => b.s - a.s); const got = [], wide = f => f.chars.reduce((a, c) => a + ADV(c), 0), at = f => f.x + f.fx / 4, top = f => f.y + f.fy / 4;
-  for (const f of found) { const L = wide(f); if (!got.some(o => Math.abs(top(o) - top(f)) < 7 && at(f) < at(o) + wide(o) - 1 && at(o) < at(f) + L - 1)) got.push(f); }
+  const got = many ? choose(S, F, found) : [], wide = f => f.chars.reduce((a, c) => a + ADV(c), 0), at = f => f.x + f.fx / 4, top = f => f.y + f.fy / 4;
+  if (!many) for (const f of found.sort((a, b) => b.s - a.s)) { const L = wide(f); if (!got.some(o => Math.abs(top(o) - top(f)) < 7 && at(f) < at(o) + wide(o) - 1 && at(o) < at(f) + L - 1)) got.push(f); }
   for (let i = 0; i < got.length; i++) for (let j = 0; j < got.length; j++) {   // 「240」和「1」中間隔一個「-」的寬度：接成一個地號
     const a = got[i], b = got[j]; if (!a || !b || i === j || Math.abs(top(a) - top(b)) > 0.6) continue; const d = at(b) - at(a) - wide(a); if (d < 2 || d > 4 || a.chars.includes(10) || b.chars.includes(10)) continue;
     const g0 = at(a) + 1 + wide(a), gy = Math.round(top(a)); if (!inside(at(a) + 1 + wide(a) / 2, gy + 4.5) || !inside(at(b) + 1 + wide(b) / 2, gy + 4.5)) continue; let line = 0, bar = 0; for (let u = Math.floor(g0); u < g0 + d; u++) { let col = 0; for (let y = gy + 1; y < gy + 9; y++) { const k = y * S.w + u; if (S.on[k]) line++; if (S.v[k] > 0.35) col++; } if (col > 4) line++; else if (col) bar++; } if (line || !bar) continue;   // 兩組字要在同一筆裡、中間真的有「-」而不是地籍線
     a.chars = a.chars.concat(10, b.chars); a.join = true; got[j] = null; j = -1;
   }
+  return got.filter(Boolean);
+}
+function choose(S, F, found) {   // 整張圖讀字：左右兩筆的地號常常貼在一起（584583、107106），把每一串拆開比，挑整體最說得通的一組
+  const tried = new Set(), wide = c => c.reduce((a, x) => a + F.adv(x), 0), all = [];
+  const lone = (f, w) => { for (let y = f.y - 2; y < f.y + 13; y++) for (let x = f.x + 1; x <= f.x + 1 + w; x++) if ((y < f.y || y > f.y + 10) && y >= 0 && y < S.h && S.v[y * S.w + x] > 0.3) return false; return true; };   // 單獨一個數字：上下還有筆畫的是地籍線的一截，不是「1」
+  for (const f of found) for (let n = 1; n <= f.chars.length; n++) { const chars = f.chars.slice(0, n), t = chars.map(c => SIGNS[c]).join(''); if (!/^[1-9]\d{0,3}(-[1-9]\d{0,3})?$/.test(t)) continue; const k = (f.y * S.w + f.x) * 16 + f.fy * 4 + f.fx + ':' + t; if (tried.has(k)) continue; tried.add(k); const base = match(S, stamp(F, chars, f.fx, f.fy), f.x, f.y); if (base > (n > 1 ? 0.75 : 0.86) && (chars[0] !== 1 || n > 1 || lone(f, F.adv(1)))) all.push({ ...f, chars, t, base, s: n * (base - 0.4) - (/\d{4}|-\d\d/.test(t) ? 0.5 : 0.35), l: f.x + f.fx / 4, r: f.x + f.fx / 4 + wide(chars), top: f.y + f.fy / 4 }); }
+  all.sort((a, b) => b.s - a.s); const cell = 16, at = new Map(), key = (x, y) => y * 4096 + x, spots = o => { const p = []; for (let y = Math.floor(o.top / cell); y <= Math.floor((o.top + 7) / cell); y++) for (let x = Math.floor(o.l / cell); x <= Math.floor(o.r / cell); x++) p.push(key(x, y)); return p; };
+  const clash = (a, b) => Math.abs(a.top - b.top) < 7 && a.l < b.r - 1 && b.l < a.r - 1, C = [];
+  for (const o of all) { const near = new Set(spots(o).flatMap(k => at.get(k) || [])); if ([...near].some(p => p.t === o.t && Math.abs(p.l - o.l) < 1.6 && Math.abs(p.top - o.top) < 1.6)) continue; o.foe = [...near].filter(p => clash(o, p)); for (const p of o.foe) p.foe.push(o); C.push(o); for (const k of spots(o)) (at.get(k) || at.set(k, []).get(k)).push(o); }
+  for (const o of C) if (!o.foe.some(p => p.on)) o.on = true;
+  for (let go = true, n = 0; go && n < 6; n++) { go = false; for (const o of C) { if (o.on) continue; const out = o.foe.filter(p => p.on), loss = out.reduce((a, p) => a + p.s, 0); let gain = o.s; for (const p of out) p.on = false; o.on = true; const fill = []; for (const p of [...new Set(out.flatMap(q => q.foe))].sort((a, b) => b.s - a.s)) if (!p.on && !p.foe.some(q => q.on)) { p.on = true; fill.push(p); gain += p.s; } if (gain > loss + 0.05) go = true; else { o.on = false; for (const p of fill) p.on = false; for (const p of out) p.on = true; } } }
+  // 頭尾的數字被地籍線蓋住一半時單獨認不出來（103 看成 10）：旁邊還有筆畫，就補一個數字看整串像不像
+  const kept = C.filter(o => o.on); for (const o of kept) for (let n = 0; n < 2; n++) {
+    let best = null; for (const left of [false, true]) {
+      const a = Math.round(left ? o.l - F.w + 1 : o.r + 1), b = a + F.w; let ink = 0; for (let y = o.y + 1; y < o.y + 9; y++) for (let x = Math.max(0, a); x < Math.min(S.w, b); x++) if (!S.on[y * S.w + x] && S.v[y * S.w + x] > 0.35) ink++; if (ink < 4) continue;
+      for (let c = 0; c < 10; c++) { const chars = left ? [c, ...o.chars] : [...o.chars, c], t = chars.map(i => SIGNS[i]).join(''), x = left ? o.x - F.w : o.x; if (!/^[1-9]\d{0,3}(-[1-9]\d{0,3})?$/.test(t) || x < 0) continue; const base = match(S, stamp(F, chars, o.fx, o.fy), x, o.y); if (base < (/\d{4}/.test(t) ? o.base : Math.max(0.82, o.base - 0.08)) || (best && base <= best.base)) continue; const q = { ...o, chars, t, base, x, l: x + o.fx / 4, r: x + o.fx / 4 + wide(chars) }; if (!kept.some(p => p !== o && Math.abs(p.top - q.top) < 7 && p.l < q.r - 3 && q.l < p.r - 3)) best = q; }
+    }
+    if (!best) break; Object.assign(o, best);
+  }
+  return kept;
+}
+function readFace(S, rings, F) {   // rings：這一筆的外框和內洞（格子座標）。回傳 { no, more }；more：裡面不只一個地號
+  const ADV = F.adv;
+  const ring = rings[0], xs = ring.map(q => q[0]), ys = ring.map(q => q[1]), x0 = Math.floor(Math.min(...xs)) - 26, x1 = Math.ceil(Math.max(...xs)) + 26, y0 = Math.floor(Math.min(...ys)) - 6, y1 = Math.ceil(Math.max(...ys)) + 6;
+  const inside = (x, y) => { let c = false; for (const R of rings) for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const [a, b] = R[i], [d, e] = R[j]; if ((b > y) !== (e > y) && x < (d - a) * (y - b) / (e - b) + a) c = !c; } return c; };
+  const wide = f => f.chars.reduce((a, c) => a + ADV(c), 0), at = f => f.x + f.fx / 4, top = f => f.y + f.fy / 4, got = scan(S, F, x0, x1, y0, y1, inside);
   // 旁邊一個字寬以內有地籍線：線在字的高度比上下粗，表示有筆畫（多半是「1」）疊在線上，「401」會看成「40」
   const buried = (f, L, right) => {
     const x = at(f) + 1, a = Math.round(right ? x + L : x - F.w - 1), b = Math.round(right ? x + L + F.w + 1 : x), row = y => { let l = 1e9, r = -1, q = 0; if (y < 0 || y >= S.h) return NaN; for (let u = Math.max(1, a); u < Math.min(S.w - 1, b); u++) if (S.on[y * S.w + u]) { l = Math.min(l, u); r = u; } for (let u = l - 1; u <= r + 1; u++) q += S.v[y * S.w + u]; return r < 0 ? NaN : q; };
@@ -347,7 +399,7 @@ function readFace(S, rings, F) {   // rings：這一筆的外框和內洞（格�
   };
   const mine = [];
   for (const f of got) {
-    if (!f) continue; const L = wide(f), x = at(f) + 1, cx = x + L / 2, cy = top(f) + 4.5; if (!inside(cx, cy)) continue;
+    const L = wide(f), x = at(f) + 1, cx = x + L / 2, cy = top(f) + 4.5; if (!inside(cx, cy)) continue;
     const text = f.chars.map(c => SIGNS[c]).join(''), all = c => match(S, stamp(F, c, f.fx, f.fy), f.x, f.y), base = all(f.chars); let gap = 1, rest = 0;
     f.chars.forEach((c, i) => { for (let d = 0; d < 10; d++) if (c !== 10 && d !== c) { const alt = f.chars.slice(); alt[i] = d; gap = Math.min(gap, base - all(alt)); } });
     for (let y = f.y + 1; y < f.y + 9; y++) for (const u of [-4, -3, -2, L + 1, L + 2, L + 3]) { const c = Math.round(x + u); if (c < 0 || c >= S.w || y >= S.h) continue; const k = y * S.w + c; if (!S.on[k] && S.v[k] > 0.3) rest++; }   // 旁邊還有沒讀到的筆畫：可能只讀到一半
@@ -359,11 +411,29 @@ function readFace(S, rings, F) {   // rings：這一筆的外框和內洞（格�
   let stray = 0; if (m) for (let y = Math.max(1, y0); y < Math.min(S.h - 1, y1); y++) for (let u = Math.max(1, x0); u < Math.min(S.w - 1, x1); u++) { const k = y * S.w + u; if (S.v[k] > 0.45 && !(u > m.box[0] && u < m.box[2] && y > m.box[1] && y < m.box[3]) && !near(k) && inside(u + 0.5, y + 0.5)) stray++; }   // 這一筆裡還有沒解釋到的筆畫
   return { no: sure.length === 1 && m.gap >= 0.06 && stray < 15 && m.hid < 2 && m.whole ? m.text : '', more: mine.filter(o => o.text.replace(/\D/g, '').length > 1).length > 1, seen: mine };
 }
-// 回傳 { parcels: [{ rings（畫面像素，第一圈是外框）, open（地籍線不完整） }], read(一筆) → { no, more } }。T：locate 的結果
+// 回傳 { parcels: [{ rings（畫面像素，第一圈是外框）, open（地籍線不完整，不能用）, two（裡面兩個地號，不能用）, ask（可能對，要會員看過形狀） }], read(一筆) → { no, more } }。T：locate 的結果
+function allWords(S) {   // 整張圖的地號：同一個縣市只有一種字寬，先用中間一帶看哪一種比較像，再讀其他地方
+  const read = (F, y0, y1) => { const L = f => f.chars.reduce((a, c) => a + F.adv(c), 0), ok = []; let sum = 0; for (const f of scan(S, F, 0, S.w, y0, y1, () => true, true)) { const v = match(S, stamp(F, f.chars, f.fx, f.fy), f.x, f.y), n = f.chars.filter(c => c < 10).length; if (v < (n > 1 ? 0.75 : 0.86) || !n) continue; if (v > 0.8 && n > 1) sum += n * (v - 0.5); ok.push({ ...f, F, base: v, cx: f.x + f.fx / 4 + 1 + L(f) / 2, cy: f.y + f.fy / 4 + 5 }); } return { F, sum, ok }; };
+  const y0 = Math.round(S.h * 0.4), y1 = Math.round(S.h * 0.6), mid = FACES.map(F => read(F, y0, y1)).sort((a, b) => b.sum - a.sum);
+  if (mid[0].sum < 15 || mid[1].sum > 0.6 * mid[0].sum) return FACES.map(F => read(F, 0, S.h)).sort((a, b) => b.sum - a.sum)[0].ok;
+  return read(mid[0].F, 0, S.h).ok;
+}
 export function cut(cap, T) {
   for (const [x0, y0, x1, y1] of pins(cap, T.k)) { const m = Math.ceil(2 / T.k); for (let y = Math.max(0, y0 - m); y < Math.min(cap.H, y1 + m); y++) cap.look.Lb.fill(-1, y * cap.W + Math.max(0, x0 - m), y * cap.W + Math.min(cap.W, x1 + m)); }
-  const dpr = 1 / T.k, q = dpr < 1.4 ? 2 : 1, s = dpr * q, M = pinkMap(cap, q), { w, h } = M, G = longLines(M, s, (x, y) => { const L = cap.look.Lb[((y / q) | 0) * cap.W + ((x / q) | 0)]; return L >= 0 && L < 170; }, !!cap.m), wall = joinEnds(G, w, h, s);
-  const { lab, count } = regions(wall, w, h, 30 * s * s), n = w * h;
+  const dpr = 1 / T.k, q = dpr < 1.4 ? 2 : 1, s = dpr * q, M = pinkMap(cap, q), { w, h } = M, G = straightRuns(M, s), cell = s; let S = null;
+  const sheet = () => {
+    const M = pinkMap(cap, q, true);
+    const fx = T.ox - Math.floor(T.ox), fy = T.oy - Math.floor(T.oy), gw = Math.floor(cap.W * T.k + fx), gh = Math.floor(cap.H * T.k + fy), v = new Float32Array(gw * gh), on = new Uint8Array(gw * gh), ink = new Uint8Array(gw * gh);
+    const I = new Float64Array((w + 1) * (h + 1)), J = new Int32Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) { let a = 0, b = 0; for (let x = 0; x < w; x++) { a += M.m[y * w + x]; b += G.sure[y * w + x]; const i = (y + 1) * (w + 1) + x + 1; I[i] = I[i - w - 1] + a; J[i] = J[i - w - 1] + b; } }
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const a = Math.max(0, Math.round((x - fx) * cell)), b = Math.max(0, Math.round((y - fy) * cell)), c = Math.min(w, Math.round((x + 1 - fx) * cell)), d = Math.min(h, Math.round((y + 1 - fy) * cell)), sum = O => O[d * (w + 1) + c] - O[b * (w + 1) + c] - O[d * (w + 1) + a] + O[b * (w + 1) + a], n = (c - a) * (d - b), i = y * gw + x; if (n <= 0) continue; v[i] = Math.min(1, sum(I) / n / 255); on[i] = sum(J) > 0.25 * n ? 1 : 0; }
+    for (let y = 2; y < gh - 2; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; for (let e = -2; e <= 2 && !ink[i]; e++) for (let f = -1; f <= 1; f++) if (v[i + e * gw + f] > 0.25) { ink[i] = 1; break; } }
+    const hid = new Uint8Array(gw * gh), r = Math.floor(0.5 / T.k), { Lb, Lc, c } = cap.look;   // 被標記、游標、視窗蓋住的地方：字可能只露出一部分
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const a = Math.floor((x + 0.5 - fx) / T.k), b = Math.floor((y + 0.5 - fy) / T.k); let d = 0, n = 0; for (let e = -r; e <= r; e++) for (let f = -r; f <= r; f++) { const u = a + f, w1 = b + e; if (u < 0 || w1 < 0 || u >= cap.W || w1 >= cap.H) continue; const k = w1 * cap.W + u; if (c[k] > 0.08) continue; d += Lb[k] < 0 ? 99 : Lc[k] - Lb[k]; n++; } hid[y * gw + x] = n && Math.abs(d / n) > 40 ? 1 : 0; }
+    return { v, on, ink, hid, w: gw, h: gh, fx, fy };
+  };
+  S = sheet(); const words = allWords(S), E = inkOf(words, S, w, h, cell), A0 = walls(M, G, E, s, (x, y) => { const L = cap.look.Lb[((y / q) | 0) * cap.W + ((x / q) | 0)]; return L >= 0 && L < 170; }), wall = A0.wall;
+  for (let i = 0; i < w * h; i++) if (A0.word[i] && !A0.wall[i]) M.m[i] = 0;   // 邊線照地界算，不要被旁邊的字拉歪
+  const { lab, count } = regions(wall, w, h, 8 * s * s), n = w * h;
   // 碰到畫面邊緣的不算；線頭斷在一塊地裡面＝線被標記或視窗蓋住，兩筆可能黏在一起
   const edge = new Uint8Array(count + 1), spur = new Int32Array(count + 1);
   for (let x = 0; x < w; x++) { edge[lab[x]] = 1; edge[lab[n - 1 - x]] = 1; } for (let y = 0; y < h; y++) { edge[lab[y * w]] = 1; edge[lab[y * w + w - 1]] = 1; }
@@ -383,26 +453,13 @@ export function cut(cap, T) {
     return arcs;
   };
   let arcs = trace();
-  // 門牌、地號擠成一排時，筆畫會連成一條假的線把地切開：不在長直線上、兩旁又都是筆畫的，不是地界，兩邊合回來
-  const real = A => {
-    const m = A.P.length, c = Math.round(3 * s), at = (mask, x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x]; }; let sure = 0, on = 0, all = 0;
-    for (let i = 0; i < m; i++) { const [x, y] = A.P[i]; let ok = false; for (let e = -2; e <= 1 && !ok; e++) for (let f = -2; f <= 1; f++) if (at(G.sure, x + e, y + f)) { ok = true; break; } if (ok) sure++; }
-    if (sure >= 0.6 * m || m < 4 * s) return true;
-    const a = A.P[0], b = A.P[m - 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]);   // 又直又連續的就是地籍線，就算兩邊剛好都寫著地號；一排字的筆畫沒有這麼直
-    if (len > 16 * s && A.P.every(q => Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / len < 1.6 * s)) {
-      const mid = A.P.reduce((o, q) => o + (q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0]), 0) / m / len, nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len; let hit = 0, n2 = 0;
-      for (let t = 0; t <= len; t++) { const x = a[0] - 0.5 + (b[0] - a[0]) * t / len + nx * mid, y = a[1] - 0.5 + (b[1] - a[1]) * t / len + ny * mid; n2++; if (at(G.dark, x, y) || at(G.dark, x + nx * 0.6 * s, y + ny * 0.6 * s) || at(G.dark, x - nx * 0.6 * s, y - ny * 0.6 * s)) hit++; }
-      if (hit >= 0.9 * n2) return true;
-    }
-    for (let i = Math.min(c, m >> 2); i < m - Math.min(c, m >> 2); i++) { const a = A.P[Math.max(0, i - c)], b = A.P[Math.min(m - 1, i + c)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; for (const e of [2.5, 3.5, -2.5, -3.5]) { all++; if (at(G.dark, A.P[i][0] - 0.5 + nx * e * s, A.P[i][1] - 0.5 + ny * e * s)) on++; } }
-    return on < 0.2 * all;
-  };
-  const pair = new Map(); for (const A of arcs) { const k = Math.min(A.R, A.Lf) * (count + 1) + Math.max(A.R, A.Lf), o = pair.get(k) || [0, 0]; o[real(A) ? 0 : 1] += A.P.length; pair.set(k, o); }
-  const root = Int32Array.from({ length: count + 1 }, (_, i) => i), top = i => { while (root[i] !== i) i = root[i]; return i; }; let joined = 0;
-  for (const [k, [yes, no]] of pair) if (no > yes) { const a = top(Math.floor(k / (count + 1))), b = top(k % (count + 1)); if (a && b && a !== b) { root[a] = b; edge[b] = edge[b] || edge[a] ? 1 : 0; joined++; } }
-  if (joined) { for (let i = 0; i < n; i++) if (lab[i] > 0) lab[i] = top(lab[i]); arcs = trace(); }
-  const rad = Math.ceil(2.5 * s); for (let y = rad; y < h - rad; y++) for (let x = rad; x < w - rad; x++) { const i = y * w + x; if (!G.sure[i]) continue; const k = lab[i]; if (lab[i - rad] === k && lab[i + rad] === k && lab[i - rad * w] === k && lab[i + rad * w] === k) spur[k]++; }
-  for (const [x, y] of G.loose) { const X = Math.round(x), Y = Math.round(y), k = lab[Y * w + X]; if (k > 0 && !wall[Y * w + X]) spur[k] += 9 * s; }
+  // 核對：線頭斷在裡面、有解釋不了的筆畫貼著邊、或裡面不只一個地號的，都標成看不清楚
+  const seat = (x, y) => { const X = Math.round((x - S.fx) * cell - 0.5), Y = Math.round((y - S.fy) * cell - 0.5); return X >= 0 && Y >= 0 && X < w && Y < h ? lab[Y * w + X] : 0; }, names = new Int32Array(count + 1), blur = new Int32Array(count + 1);
+  const tags = new Map(), firm = new Int32Array(count + 1);   // firm：整個地號都在這一塊裡面的有幾個；有一截在隔壁的，可能是隔壁窄地的地號
+  for (const f of words) { const k = seat(f.cx, f.cy); let out = 0; names[k]++; tags.set(k, f); for (let a = -4; a <= 4; a++) for (let b = -2; b <= 2; b++) { const o = seat(f.cx + a / 4 * (f.cx - f.x), f.cy + b / 2 * (f.cy - f.y)); if (o && o !== k) out++; } if (out < 5) firm[k]++; }
+  for (const [x, y, L] of A0.loose) { const r = Math.ceil(2 * s), ks = new Set(); for (let e = -r; e <= r; e += r) for (let f = -r; f <= r; f += r) { const X = x + f, Y = y + e; if (X >= 0 && Y >= 0 && X < w && Y < h) ks.add(lab[Y * w + X]); } for (const k of ks) if (k > 0) spur[k]++; }
+  const weak = new Uint8Array(count + 1); for (const [x, y, i] of A0.gaps) if (i !== undefined || (x >= 0 && y >= 0 && x < w - 1 && y < h - 1)) weak[lab[i === undefined ? Math.round(y) * w + Math.round(x) : i]] = 1;
+  for (const B of A0.blots) { const ks = new Set(); let hug = false; for (const i of B) { ks.add(lab[i]); if (!hug) { const x = i % w, y = (i / w) | 0, r = Math.ceil(1.5 * s); for (let e = -r; e <= r && !hug; e++) for (let f = -r; f <= r; f++) { const u = x + f, v = y + e; if (u >= 0 && v >= 0 && u < w && v < h && wall[v * w + u]) { hug = true; break; } } } } if (hug) for (const k of ks) if (k > 0) blur[k] += B.length; }
   for (const A of arcs) {
     let P = A.P; if (A.loop) { let f = 0, fd = 0; P.forEach((p, i) => { const d = Math.hypot(p[0] - P[0][0], p[1] - P[0][1]); if (d > fd) { fd = d; f = i; } }); P = P.slice(f, -1).concat(P.slice(0, f + 1)); }   // 沒有節點的圈：從離得最遠的角開始
     A.P = P; A.at = straight(P, simplify(P, 1.1 * Math.max(1, s / 1.6)), M, s); if (A.loop && A.at.length < 4) { const m = P.length / 3 | 0; A.at = [0, m, 2 * m, P.length - 1]; }
@@ -415,26 +472,20 @@ export function cut(cap, T) {
     if (A.loop) Q[0] = Q[m] = meet([fit[m - 1], fit[0]].filter(Boolean), P[0], far); else { Q[0] = nodes.get(P[0][1] * V + P[0][0]).q; Q[m] = nodes.get(P[m ? at[m] : 0][1] * V + P[at[m]][0]).q; }
     A.Q = Q.map(p => [p[0] / q, p[1] / q]);
   }
+  const tally = new Int32Array(count + 1); for (let i = 0; i < n; i++) if (lab[i] > 0) tally[lab[i]]++;
   const by = new Map(); for (const A of arcs) for (const [k, Q] of [[A.R, A.Q], [A.Lf, A.Q.slice().reverse()]]) if (wanted(k)) { const l = by.get(k) || []; l.push({ Q, a: A.loop ? 'o' : null }); by.set(k, l); }
   const area = R => R.reduce((a, p, i) => { const o = R[(i + 1) % R.length]; return a + p[0] * o[1] - o[0] * p[1]; }, 0) / 2, out = [];
   for (const [k, list] of by) {
     const rings = [], rest = list.slice(), meets = (a, b) => a === b || (a[0] === b[0] && a[1] === b[1]);
     while (rest.length) { const f = rest.pop(), R = f.Q.slice(); if (!f.a) while (!meets(R[0], R[R.length - 1])) { const e = R[R.length - 1], i = rest.findIndex(o => !o.a && meets(o.Q[0], e)); if (i < 0) break; R.push(...rest.splice(i, 1)[0].Q.slice(1)); } if (meets(R[0], R[R.length - 1])) R.pop(); if (R.length >= 3) rings.push(R); }
     rings.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a))); if (!rings.length) continue;
-    const fit = same(cap, rings[0]); out.push({ rings, open: spur[k] > 5 * s || fit.like < 0.45 || fit.odd > 0.3 || patchy(cap, rings[0], 40 * dpr) });
+    const size = Math.abs(rings.reduce((a, R, i) => a + (i ? -1 : 1) * Math.abs(area(R)), 0)) * q * q, fit = same(cap, rings[0]);
+    // open：不能用（邊線對不上、被蓋住、線斷在裡面）。two：裡面完整兩個地號，也不能用。more：另一個地號有一截在隔壁，多半是隔壁的。ask：可能對，要會員看過（沒看到地號、有認不出的筆畫、描出來和圍到的範圍差太多）
+    out.push({ rings, tag: names[k] === 1 ? tags.get(k) : null, two: firm[k] > 1, more: names[k] > 1, open: fit.like < 0.45 || fit.odd > 0.3 || spur[k] > 1 || (spur[k] > 0 && names[k] !== 1) || patchy(cap, rings[0], 40 * dpr), ask: names[k] !== 1 || weak[k] > 0 || spur[k] > 0 || blur[k] > 6 * s * s || Math.abs(size / tally[k] - 1) > 0.08 });
   }
-  let S = null; const cell = s;   // 讀字用的格子：和網站的圖磚同一個像素，字才不會糊
-  const sheet = () => {
-    const M = pinkMap(cap, q, true);
-    const fx = T.ox - Math.floor(T.ox), fy = T.oy - Math.floor(T.oy), gw = Math.floor(cap.W * T.k + fx), gh = Math.floor(cap.H * T.k + fy), v = new Float32Array(gw * gh), on = new Uint8Array(gw * gh), ink = new Uint8Array(gw * gh);
-    const I = new Float64Array((w + 1) * (h + 1)), J = new Int32Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) { let a = 0, b = 0; for (let x = 0; x < w; x++) { a += M.m[y * w + x]; b += G.sure[y * w + x]; const i = (y + 1) * (w + 1) + x + 1; I[i] = I[i - w - 1] + a; J[i] = J[i - w - 1] + b; } }
-    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const a = Math.max(0, Math.round((x - fx) * cell)), b = Math.max(0, Math.round((y - fy) * cell)), c = Math.min(w, Math.round((x + 1 - fx) * cell)), d = Math.min(h, Math.round((y + 1 - fy) * cell)), sum = O => O[d * (w + 1) + c] - O[b * (w + 1) + c] - O[d * (w + 1) + a] + O[b * (w + 1) + a], n = (c - a) * (d - b), i = y * gw + x; if (n <= 0) continue; v[i] = Math.min(1, sum(I) / n / 255); on[i] = sum(J) > 0.25 * n ? 1 : 0; }
-    for (let y = 2; y < gh - 2; y++) for (let x = 1; x < gw - 1; x++) { const i = y * gw + x; for (let e = -2; e <= 2 && !ink[i]; e++) for (let f = -1; f <= 1; f++) if (v[i + e * gw + f] > 0.25) { ink[i] = 1; break; } }
-    const hid = new Uint8Array(gw * gh), r = Math.floor(0.5 / T.k), { Lb, Lc, c } = cap.look;   // 被標記、游標、視窗蓋住的地方：字可能只露出一部分
-    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const a = Math.floor((x + 0.5 - fx) / T.k), b = Math.floor((y + 0.5 - fy) / T.k); let d = 0, n = 0; for (let e = -r; e <= r; e++) for (let f = -r; f <= r; f++) { const u = a + f, w1 = b + e; if (u < 0 || w1 < 0 || u >= cap.W || w1 >= cap.H) continue; const k = w1 * cap.W + u; if (c[k] > 0.08) continue; d += Lb[k] < 0 ? 99 : Lc[k] - Lb[k]; n++; } hid[y * gw + x] = n && Math.abs(d / n) > 40 ? 1 : 0; }
-    return { v, on, ink, hid, w: gw, h: gh, fx, fy };
-  };
-  return { parcels: out, read: p => { S = S || sheet(); return readIn(S, p.rings.map(R => R.map(r => [r[0] * T.k + S.fx, r[1] * T.k + S.fy]))); } };
+  return { parcels: out, read: p => {   // 兩種讀法（只看這一筆、看整張圖）一樣才填地號
+    const r = readIn(S, p.rings.map(R => R.map(r => [r[0] * T.k + S.fx, r[1] * T.k + S.fy]))), t = p.tag ? p.tag.chars.map(c => SIGNS[c]).join('') : ''; return r.no && (t !== r.no || p.tag.base < (/\d{4}/.test(t) ? 0.94 : 0.92)) ? { ...r, no: '', two: r.more && !t } : { ...r, two: r.more && !t };   // two：整張圖漏看，這裡卻看到兩個地號
+  } };
 }
 
 // ---------- 瀏覽器：帶回畫面 ----------
@@ -469,7 +520,7 @@ export async function take(canvas, places, dpr, toXY) {
   const no = refuse(T); if (no) throw new Error(no);
   const T0 = { ...T }; T.ox += base.ox; T.oy += base.oy; await new Promise(ok => setTimeout(ok, 30));
   Object.assign(cap, clear(cap, { ...base, W: base.W, H: base.H }, T0)); const C = cut(cap, T), ll = q => toLonLat(T.ox + q[0] * T.k, T.oy + q[1] * T.k), area = R => Math.abs(R.reduce((a, q, i) => { const w = R[(i + 1) % R.length]; return a + (q[0] - R[0][0]) * (w[1] - R[0][1]) - (w[0] - R[0][0]) * (q[1] - R[0][1]); }, 0)) / 2;
-  const parcels = C.parcels.map(p => { const rings = p.rings.map(R => R.map(q => toXY(...ll(q)).map(v => Math.round(v * 1e3) / 1e3))), drawn = Math.round((area(rings[0]) - rings.slice(1).reduce((a, R) => a + area(R), 0)) * 100) / 100; return { rings, drawn, open: p.open, read: () => C.read(p) }; }).filter(p => p.drawn >= 1);
+  const parcels = C.parcels.map(p => { const rings = p.rings.map(R => R.map(q => toXY(...ll(q)).map(v => Math.round(v * 1e3) / 1e3))), drawn = Math.round((area(rings[0]) - rings.slice(1).reduce((a, R) => a + area(R), 0)) * 100) / 100; return { rings, drawn, open: p.open || p.two, two: p.two, more: p.more, ask: p.ask, read: () => C.read(p) }; }).filter(p => p.drawn >= 1);
   const why = refuse(T, parcels, cap.dim); if (why) throw new Error(why);
   return { url: canvas.toDataURL('image/jpeg', 0.9), bounds: [ll([0, cap.H]), ll([cap.W, 0])], parcels };
 }

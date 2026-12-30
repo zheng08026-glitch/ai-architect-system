@@ -1320,8 +1320,9 @@ function h(tag, attrs, ...kids) {
 // ---------- 狀態 ----------
 // 地圖和其他來源（DXF、截圖、座標）各有自己的清單和基地，不會互相蓋掉：rows／geo／rescale／pending 是目前這一邊的，另一邊收在 side。
 // picks：在地圖上點選的各筆（TWD97 圖形）；在地圖這一邊，rows 和 geo 都由 picks 算出來。pending：這一邊的基地還沒交給表單；sent：上次交出去的內容（之後改了、全部移除了都要提醒，不能帶著舊基地走）
+const CUT = 3;   // 帶回畫面的切地方法改版就加一：草稿裡用舊方法切的地要重新對過
 let S = { rows: [], mode: 'dxf', geo: null, rescale: false, pending: false, picks: [], side: null, last: 'dxf' };
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.rows)) S = Object.assign(S, s); } catch (e) { /* 沒有草稿 */ }
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.rows)) S = Object.assign(S, s); for (const p of S.picks || []) if (p.from && p.cut !== CUT) { p.ask = true; if (S.mode === 'map') S.pending = true; } } catch (e) { /* 沒有草稿 */ }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 存不了就算了 */ } }
 let DX = null;   // DXF 讀進來還沒套用：{name, raw, scale, layers:[{name,on,n}], faces, offset, inc:Set}
 
@@ -1510,7 +1511,7 @@ function keepTyping() { const e = document.activeElement; if (e && e !== documen
 let told = '';
 const sentKey = () => JSON.stringify([S.rows.filter(r => r.no).map(r => [r.sec, r.no, r.area, r.zone].map(v => String(v ?? ''))), !!S.rescale, S.geo && S.geo.site]);   // 交給表單的內容；之後清單改了就要重新套用
 function tellForm() {   // 外層表單：剛上傳的截圖、剛選好的基地還沒交出去時，不要讓人帶著舊基地往下走
-  const on = !!(READ.id || READ.n || MAPV.wait || MAPV.look || (S.pending && (S.geo || S.sent)) || (S.geo && S.sent && S.sent !== sentKey()) || openAsks(S.rows).length), key = `${on}|${!!READ.id}`;
+  const on = !!(READ.id || READ.n || MAPV.wait || MAPV.look || (S.pending && (S.geo || S.sent)) || (S.geo && S.sent && S.sent !== sentKey()) || unsure() || openAsks(S.rows).length), key = `${on}|${!!READ.id}`;
   if (EMBED && key !== told) { told = key; window.parent.postMessage({ type: 'a12:tool-pending', on, reading: !!READ.id }, location.origin); }
 }
 async function endRead(d) {
@@ -1591,19 +1592,30 @@ function pickGeo() {   // 選到的各筆 → 基地範圍（和 DXF 走同一�
   }
   S.geo = { source: `${S.picks[0].from ? '國土測繪圖資服務雲畫面' : '縣市地籍圖'}（${[...new Set(S.picks.map(p => p.county))].join('、')}）`, parcels, site: U.outer, outers: U.outers, holes: U.holes + openRings(S.picks), simple: U.simple, seam, offset: off, scaled: false };
 }
+const unsure = () => S.mode === 'map' && S.picks.some(p => p.ask);   // 橘色的框還沒對過：基地範圍不能拿去用，也不能下載
 function mapIssues() {
   const B = S.picks.filter(p => !p.sec && !p.secTyped).map(p => `地號 ${p.no || '（未填）'} 還沒填地段${p.from ? '' : `：${p.county}的地籍圖沒有段名`}，請在清單填`);
   const blank = S.picks.filter(p => !p.no).length; if (blank) B.push(`有 ${blank} 筆還沒填地號，請在清單填`);
+  const off = S.picks.filter(p => p.off).length, soft = S.picks.filter(p => p.ask && !p.off).length; if (off) B.push(`${off} 筆和新帶回的畫面切得不一樣，請移除再重新點`); if (soft) B.push(`橘色的 ${soft} 筆，邊線還沒對過`);
   if (MAPV.wait || MAPV.look || MAPV.busy) B.push('地圖還在查詢');
   return B;
+}
+const alike = (P, Q, tol = 0.8) => { const off = (q, R) => Math.min(...R.map((a, i) => { const b = R[(i + 1) % R.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy); })); return P.every(q => off(q, Q) < tol) && Q.every(q => off(q, P) < tol); };   // 兩個外框處處差不到 0.8 公尺
+function recheck() {   // 又帶回一張畫面：已選的地和新切的比一次。一樣而且清楚就不用再問；新的畫面切得不一樣就要重點（off）；這次看不到的改成橘色
+  let odd = 0; const now = MAPV.map.parcels();
+  for (const p of S.picks) {
+    if (!p.from || !MAPV.map.sees(p)) continue; const c = interiorPoint(p.rings[0]), q = now.filter(o => pointInPoly(c[0], c[1], o.rings[0])).sort((a, b) => a.drawn - b.drawn)[0]; delete p.off;
+    if (q && !q.open && alike(p.rings[0], q.rings[0])) { p.cut = CUT; if (!q.ask) delete p.ask; } else { p.ask = true; if (q && (q.two || !q.open)) { p.off = true; odd++; } }
+  }
+  if (odd) { MAPV.say = `已選的 ${odd} 筆和這次的畫面切得不一樣，標成橘色了：請點它一下移除，再重新點。`; MAPV.cls = 's-bad'; } S.pending = true; syncMap(); save(); render(); MAPV.map.redraw();
 }
 function togglePick(p) {
   if (S.mode !== 'map') return;   // 已經改用別的來源：慢回來的查詢不算
   keepTyping(); const k = S.picks.findIndex(x => x.key === p.key);
   if (k >= 0) { MAPV.say = `已移除 ${S.picks[k].no ? pickName(S.picks[k]) : `${S.picks[k].sec} 一筆`.trim()}。`; S.picks.splice(k, 1); }
-  else { const q = { key: p.key, county: p.county, town: p.town, sec: p.sec, no: p.no, area: p.area, areaKind: p.areaKind, drawn: p.drawn, rings: p.rings, ...(p.shot ? { from: 'nlsc' } : {}) };
+  else { const q = { key: p.key, county: p.county, town: p.town, sec: p.sec, no: p.no, area: p.area, areaKind: p.areaKind, drawn: p.drawn, rings: p.rings, ...(p.shot ? { from: 'nlsc', cut: CUT } : {}), ...(p.ask ? { ask: true } : {}) }, two = p.more ? '這一塊裡看到兩個地號，可能是兩筆黏在一起，' : '這一筆的邊線看不太清楚，';
     if (S.picks.length && (S.picks[0].from || '') !== (q.from || '')) return mapSay('已選的地號來自另一種地籍圖，兩種差約 1 公尺，不能合在一起。請先移除已選的，再重新點。', 'warn');
-    S.picks.push(q); MAPV.say = `已加入 ${q.no ? pickName(q) : `${q.sec} 一筆`.trim()}，${fmt(q.area)} m²。` + (!p.shot ? '' : q.no ? '地號是從畫面讀的，請核對。' : '地號看不清楚，請在下面的清單填。'); void fillZone(q); }
+    S.picks.push(q); MAPV.say = `已加入 ${q.no ? pickName(q) : `${q.sec} 一筆`.trim()}，${fmt(q.area)} m²。` + (!p.shot ? '' : q.no ? '地號是從畫面讀的，請核對。' : '地號看不清楚，請在下面的清單填。') + (q.ask ? two + '請對一下橘色的框。' : ''); void fillZone(q); }
   MAPV.cls = 's-ok'; S.pending = true; S.rescale = false; syncMap(); save(); render();
 }
 async function fillZone(p) {   // 有公開分區圖的縣市順便帶入；查不到就留空
@@ -1656,10 +1668,16 @@ async function findOnMap(text) {
     else done = () => { if (!S.picks.some(p => p.key === hit[0].key)) togglePick(hit[0]); map.fit([hit[0]]); };
   } catch (e) { if (!late()) mapSay(`${c}的地籍圖暫時沒有回應，請稍後再試。`, 'warn'); } finally { if (!late()) { MAPV.look = false; done(); updateResults(); } }
 }
+function askNotes() {   // 橘色的框：這張畫面看得到的可以一次確認；看不到的要先把那裡的畫面帶回來
+  const ask = S.picks.filter(p => p.ask && !p.off), seen = ask.filter(p => MAPV.map && MAPV.map.sees(p)), away = ask.length - seen.length;
+  return [seen.length ? h('p', { class: 'msg warn' }, '橘色的框，線被字壓到，程式不確定對不對。請和洋紅色的線對一下：框錯了，點它一下移除，改用「地籍截圖描繪」。', h('button', { type: 'button', class: 'small', id: 'askBtn', style: 'margin-left:6px', onclick: () => { seen.forEach(p => { delete p.ask; }); S.pending = true; syncMap(); save(); render(); if (MAPV.map) MAPV.map.redraw(); } }, away ? `這張畫面裡橘色的 ${seen.length} 筆都對` : '橘色的框都對')) : null,
+    away ? h('p', { class: 'msg warn', text: `橘色的 ${away} 筆要和洋紅色的地籍線對過才能用，但那裡的畫面不在這裡：請把地圖移到那裡，再按「① 開地籍圖」「② 帶回畫面」一次。` }) : null];
+}
 function mapBar() {   // 地圖上方固定一列＋不能用的原因：選了地號，地圖才不會被往下推
   const cur = S.picks.length ? current() : null, B = cur ? blockers(cur) : [], sum = S.rows.reduce((a, r) => a + Number(r.area), 0), seam = cur && cur.g.seam;
   return [h('div', { class: 'row', id: 'mapBar' }, h('b', { class: B.length ? 's-bad' : null, text: cur ? `已選 ${S.picks.length} 筆，${fmt(sum)} m²（${fmt(sum * 0.3025)} 坪）` : '還沒選地號' }), EMBED ? h('button', { type: 'button', class: 'primary', id: 'mapUse', disabled: cur && !B.length ? null : true, onclick: sendBase }, '用這個基地，下一步') : null),
     h('div', { id: 'mapWhy' }, B.length ? h('p', { class: 'msg bad', text: B.join('；') + '。' }) : null,
+      ...askNotes(),
       seam ? h('p', { class: 'msg warn' }, `這幾筆中間有不到 ${Math.round(seam * 100)} 公分的縫，可能是地籍圖的接縫，也可能夾著一筆很窄的地。`, h('button', { type: 'button', class: 'small', id: 'seamBtn', style: 'margin-left:6px', onclick: () => { S.seamOk = S.picks.map(p => p.key).sort().join(); S.pending = true; syncMap(); save(); render(); } }, '確定相鄰，合成一塊')) : null)];
 }
 function updateMapBar() { const a = document.getElementById('mapBar'), b = document.getElementById('mapWhy'); if (a && b) { const [x, y] = mapBar(); a.replaceWith(x); b.replaceWith(y); } }
@@ -1676,7 +1694,7 @@ async function takeNlsc(get) {   // get：拿到畫面的方法（分享分頁�
     const cv = await get(); if (!cv) return; mapSay('整理畫面中，約 5～15 秒，這段時間畫面會停住…'); updateMapBar(); await tick();
     const now = map.center(), far = !MAPV.open || Math.hypot((MAPV.open[0] - now[0]) * 1e5, (MAPV.open[1] - now[1]) * 1.1e5) > 80, got = await shot.take(cv, [MAPV.open, far ? now : null].filter(Boolean), window.devicePixelRatio || 1, mod.toTwd97);
     if (S.mode !== 'map' || my !== MAPV.seq) return;
-    const c = await map.setShot(got, () => S.mode === 'map' && my === MAPV.seq); if (!c) return; MAPV.has = true; mapCounty(c);
+    const c = await map.setShot(got, () => S.mode === 'map' && my === MAPV.seq); if (!c) return; MAPV.has = true; mapCounty(c); if (S.picks.some(p => p.from)) recheck();
   } catch (e) {
     const why = { place: '對不上這裡的位置。請確認帶回來的是國土測繪中心的地圖、底圖是電子地圖，而且沒有移到別的地方；移動過的話，把那裡的經緯度貼到「找位置」再帶回。', small: '畫面太小，邊線會不準。請在國土測繪中心的網站放大到第 19 級（左邊的數字），再帶回一次。', lines: '畫面裡沒有完整的地籍線。請確認洋紅色的線已經出來、整筆基地都在畫面裡，再帶回一次。', cover: '帶回的畫面變暗，或被視窗蓋住了。請先在國土測繪中心的網站關掉提醒視窗，再帶回一次。', base: '底圖暫時沒有回應，請稍後再試。', island: '這裡是離島，用的是另一種坐標，還不能帶回。請改用「地籍截圖描繪」。', where: '暫時查不到這裡是哪個縣市，請稍後再帶回一次。' }[e && e.message];
     if (S.mode === 'map' && my === MAPV.seq) mapSay(why || (e && e.name === 'NotAllowedError' ? '沒有帶回畫面。要帶回時，請選「國土測繪圖資服務雲」那個分頁，再按分享。' : '畫面讀不到，請改用「選截圖」再試一次。'), 'warn');
@@ -1695,7 +1713,7 @@ function nlscBar() {
     h('div', { class: 'row' }, h('button', { type: 'button', id: 'nlscOpen', class: MAPV.need ? 'primary' : null, disabled: off, onclick: openNlsc }, '① 開地籍圖'),
       can ? h('button', { type: 'button', id: 'nlscTake', class: MAPV.need ? 'primary' : null, disabled: off, onclick: () => void takeNlsc(() => MAPV.shot.grab()) }, MAPV.busy ? '整理中…' : '② 帶回畫面') : null,
       h('button', { type: 'button', id: 'nlscPick', class: 'ghost', disabled: off, onclick: () => pick.click() }, can ? '選截圖' : '② 選截圖'),
-      MAPV.has ? h('button', { type: 'button', id: 'nlscClear', class: 'ghost', disabled: off, onclick: () => { MAPV.has = false; void MAPV.map.setShot(null); paintNlsc(); } }, '清除帶回的畫面') : null),
+      MAPV.has ? h('button', { type: 'button', id: 'nlscClear', class: 'ghost', disabled: off, onclick: () => { MAPV.has = false; void MAPV.map.setShot(null); paintNlsc(); updateMapBar(); } }, '清除帶回的畫面') : null),
     h('p', { class: 'note', text: '① 會在新分頁開國土測繪中心的地圖，先關掉它的提醒視窗，等洋紅色的線出來。' + (can ? '② 會跳出分享視窗，選「國土測繪圖資服務雲」那個分頁；也可以截圖後在這裡按 Ctrl+V 貼上。' : '② 手機請先截圖，再選截圖。') + '畫面只在你的瀏覽器裡處理，不會上傳。' }));
 }
 function paintNlsc() { const a = document.getElementById('nlscBar'); if (a) a.replaceWith(nlscBar()); }
@@ -1711,7 +1729,7 @@ function mapPane() {
     MAPV.box = h('div', { id: 'mapBox', role: 'application', 'aria-label': '地籍地圖，點一下地號加入基地' });
     setTimeout(async () => {
       try {
-        MAPV.shot = await import('./nlsc-shot.js?v=20261230-nlsc2'); const mod = MAPV.mod = await import('./parcel-map.js?v=20261230-nlsc2');
+        MAPV.shot = await import('./nlsc-shot.js?v=20261230-nlsc3'); const mod = MAPV.mod = await import('./parcel-map.js?v=20261230-nlsc3');
         MAPV.map = await mod.createMap(MAPV.box, { picked: () => S.picks, toggle: togglePick, say: mapSay, at: (c, has) => { if (MAPV.need !== !has || MAPV.where !== c) { MAPV.need = !has; MAPV.where = c; paintNlsc(); } }, wait: n => { MAPV.wait = n; if (S.mode !== 'map') return; if (n) { updateMapBar(); tellForm(); } else updateResults(); }, start: placeAt(mod, S.county) }); paintNlsc();
       } catch (e) { MAPV.box = null; mapSay('地圖載入失敗，請重新整理再試，或改用「地籍截圖描繪」。', 'warn'); }
     }, 0);
@@ -2200,7 +2218,7 @@ function outCard() {
       im.onload = () => { const cv = document.createElement('canvas'); cv.width = im.width * 2; cv.height = im.height * 2; const g2 = cv.getContext('2d'); g2.scale(2, 2); g2.drawImage(im, 0, 0); URL.revokeObjectURL(u); cv.toBlob(b => download(nm + '_檢核圖.png', b, 'image/png')); };
       im.src = u;
     } }, '檢核圖 PNG'),
-    h('button', { type: 'button', onclick: () => { const { x, nm } = now(); download(nm + '_基地.dxf', toDXF(x.site, x.parcels, x.g.offset), 'application/dxf'); } }, '基地與地籍線 DXF'),
+    h('button', { type: 'button', id: 'dxfBtn', disabled: unsure() ? true : null, onclick: () => { if (unsure()) return; const { x, nm } = now(); download(nm + '_基地.dxf', toDXF(x.site, x.parcels, x.g.offset), 'application/dxf'); } }, '基地與地籍線 DXF'),
     h('button', { type: 'button', id: 'jsonBtn', disabled: B.length ? true : null, onclick: () => { const { x, nm } = now(); if (blockers(x).length) return; download(nm + '_基地.json', JSON.stringify(siteJson(x, new Date().toISOString()), null, 1), 'application/json'); } }, EMBED ? '基地 JSON' : '給 auto-plan 的 JSON'));
   c.append(fig, EMBED ? h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { type: 'button', class: 'primary', id: 'useBtn', disabled: B.length ? true : null, onclick: sendBase }, '用這個基地，下一步')) : files,
     B.length ? h('p', { class: 'msg bad', text: (EMBED ? '還不能用這個基地：' : '不能產出給 auto-plan 的 JSON：') + B.join('；') + '。' }) : '');   // 原生 append(null) 會印出「null」字樣
