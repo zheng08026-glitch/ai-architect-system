@@ -16,7 +16,7 @@
     return w + out.map(([a, b]) => (b - a > 1 ? `${a}–${b}` : b > a ? `${a}、${b}` : a)).join('、');
   };
   const kvId = path => 'kv-' + path.replace(/\./g, '_');
-  const LAYOUT = { helix: '螺旋坡道', rearRamp: '後翼直線坡道', ring: '環狀車道' };
+  const LAYOUT = { helix: '螺旋坡道', rearRamp: '後翼直線坡道', ring: '環狀車道', dualRamp: '臨路雙坡道' };
   const TEMPLATE = { vestibule: '標準（兩間排煙室）', balcony: 'A 梯陽台＋B 梯排煙室兼梯廳', caseA: '案例 A（陽台在長邊）', compact: '緊湊（U 形坡道內側）', helixSplit: '分離式（螺旋坡道）' };
 
   // ---------- 退縮問卷 ↔ 各邊（autoplan/edges.py survey_check 的同一套判斷） ----------
@@ -87,7 +87,7 @@
   }
 
   // ---------- 幾何：地下室放得下坡道和車道嗎（autoplan/basement.py 直線坡道的尺寸） ----------
-  const P = { aisle: 6, stall: 5.5, wall: 0.6, curb: 0.3, buffer: 2, b1: 4.2, b: 3.5, raise: 1, raiseMax: 1.5, h1: 6, beam: 0.9, clear: 2.1, reach: 3, laneOne: 3.5, laneTwo: 5.5 };
+  const P = { aisle: 6, stall: 5.5, wall: 0.6, curb: 0.3, buffer: 2, b1: 4.2, b: 3.5, raise: 1, raiseMax: 1.5, h1: 6, beam: 0.9, clear: 2.1, reach: 3, laneOne: 3.5, laneTwo: 5.5, end: 4, endSlope: 1 / 8 };
   const area2 = pts => pts.reduce((a, [x, y], i) => { const [u, v] = pts[(i + 1) % pts.length]; return a + x * v - u * y; }, 0);
   const dist = (px, py, a, b) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
@@ -229,6 +229,7 @@
   }
   function basementRules(spec, b) {
     const gone = empties(spec); if (gone.length) return gone;
+    if (b.layout === 'dualRamp') return dualRules(b);
     if (b.layout) return shapeRules(spec, b);
     if (num(b.groundRaiseM) && (b.groundRaiseM < 0 || b.groundRaiseM > P.raiseMax)) return [];   // 另外有一條擋
     const now = basementFit(spec); if (now.ok) return [];
@@ -255,6 +256,16 @@
         : `平面照${named}擺正時，地下室可用的方正範圍大約 ${g(Math.round(now.W * 2) / 2)} × ${g(Math.round(now.D * 2) / 2)} m（寬 × 深）；坡道、兩端車道和一排車位至少要約 ${g(Math.ceil(now.needW * 2) / 2)} × ${g(Math.ceil(now.needD * 2) / 2)} m。`;
     return [{ id: 'P1', level: 'conflict', title: '地下停車場很可能排不下，會算不出樓層', why: why + (fixes.length ? '' : '只改一兩格估不到一定排得下的改法；可以減少地下室退縮（要當地規定允許）、合併鄰地，或照樣送出，讓計算主機試別的排法。') + '（這是送出前的估計，以計算結果為準。）',
       target: 'kv-basement_orientEdge', fixes: fixes.slice(0, 4) }];
+  }
+  function dualRamp(b, raise) {   // 臨路雙坡道：每條 1F→B1 坡道多長（autoplan/dualramp.py）。B1 沒填層高用 3.5 m；要停機車時全段 1/8
+    const h = (num((b.floorHeightsM || {}).B1) ? b.floorHeightsM.B1 : P.b) - raise, ends = 2 * P.end * P.endSlope;
+    return b.b1Use === 'motorcycles' || h <= ends ? h / P.endSlope : 2 * P.end + (h - ends) * 6;
+  }
+  function dualRules(b) {
+    if (num(b.groundRaiseM)) return [];
+    const now = dualRamp(b, P.raise), best = dualRamp(b, P.raiseMax);
+    return [{ id: 'P1', level: 'note', title: '臨路雙坡道：1F 抬高越多，坡道越短、越排得下', why: `1F 抬高留空白是 ${g(P.raise)} m，臨路兩條坡道每條要 ${g(now)} m；抬高到 ${g(P.raiseMax)} m 只要 ${g(best)} m。`,
+      target: 'kv-basement_groundRaiseM', fixes: [{ label: `1F 抬高改成 ${g(P.raiseMax)} m`, set: [{ kv: 'basement.groundRaiseM', value: P.raiseMax }] }] }];
   }
   function shapeRules(spec, b) {   // 螺旋、後翼直線坡道只能用在凸字形
     if (b.layout === 'ring') return [];
@@ -335,11 +346,15 @@
     for (const [k, name] of [['1F', '1F 樓高'], ['typical', '標準層樓高']]) { const v = (b.floorHeightsM || {})[k]; if (num(v) && (v < 2.5 || v > 12)) add('E5', v <= 0 ? 'stop' : 'conflict', `${name} ${g(v)} m 不合理`, '樓高請填公尺，通常在 3～7 m；空白用程式預設。', kvId('basement.floorHeightsM.' + k)); }
     // 坡道、核心互相限制
     const entry = b.entryEdge, straight = { label: '坡道型式改成「直線坡道（預設）」', set: [{ kv: 'basement.layout', value: null }] };
-    if (b.layout && !Number.isInteger(entry)) add('P1', 'stop', `選了${LAYOUT[b.layout]}，要指定「車道進出邊」`, '這種坡道的位置是跟著車道進出的那條路排的。請在「車道進出邊」選一條道路。', kvId('basement.entryEdge'), [straight]);
-    else if (Number.isInteger(entry) && edges.length && !isRoad(edges[entry])) add('P1', 'stop', `車道進出邊選了邊 ${entry}，但它不是道路`, edges[entry] ? `邊 ${entry} 的種類是「${edges[entry].kind || '沒填'}」。請改選臨路的邊${edges.some(isRoad) ? `（${list(edges.map((e, i) => (isRoad(e) ? i : -1)).filter(i => i >= 0))}）` : ''}。` : '沒有這條邊。', kvId('basement.entryEdge'), b.layout ? [] : [{ label: '改成空白，讓程式自己選', set: [{ kv: 'basement.entryEdge', value: null }] }]);
+    if (b.layout && b.layout !== 'dualRamp' && !Number.isInteger(entry)) add('P1', 'stop', `選了${LAYOUT[b.layout]}，要指定「車道進出邊」`, '這種坡道的位置是跟著車道進出的那條路排的。請在「車道進出邊」選一條道路。', kvId('basement.entryEdge'), [straight]);
+    else if (Number.isInteger(entry) && edges.length && !isRoad(edges[entry])) add('P1', 'stop', `車道進出邊選了邊 ${entry}，但它不是道路`, edges[entry] ? `邊 ${entry} 的種類是「${edges[entry].kind || '沒填'}」。請改選臨路的邊${edges.some(isRoad) ? `（${list(edges.map((e, i) => (isRoad(e) ? i : -1)).filter(i => i >= 0))}）` : ''}。` : '沒有這條邊。', kvId('basement.entryEdge'), b.layout && b.layout !== 'dualRamp' ? [] : [{ label: '改成空白，讓程式自己選', set: [{ kv: 'basement.entryEdge', value: null }] }]);
+    const exit = b.exitEdge;
+    if (Number.isInteger(exit) && b.layout !== 'dualRamp') add('P1', 'note', '「車道出口邊」現在不會用到', `只有「臨路雙坡道」分進、出兩個口，現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('basement.exitEdge'), [{ label: '清掉車道出口邊', set: [{ kv: 'basement.exitEdge', value: null }] }]);
+    else if (Number.isInteger(exit) && edges.length && !isRoad(edges[exit])) add('P1', 'stop', `車道出口邊選了邊 ${exit}，但它不是道路`, edges[exit] ? `邊 ${exit} 的種類是「${edges[exit].kind || '沒填'}」。請改選臨路的邊，或留空白讓程式自己選。` : '沒有這條邊。', kvId('basement.exitEdge'), [{ label: '改成空白，讓程式自己選', set: [{ kv: 'basement.exitEdge', value: null }] }]);
     if (b.layout === 'ring' && b.b1Use === 'cars') add('P1', 'stop', '環狀車道的 B1 只能放機車', '現在 B1 用途選的是汽車。', kvId('basement.b1Use'), [{ label: 'B1 用途改成「機車」', set: [{ kv: 'basement.b1Use', value: 'motorcycles' }] }, straight]);
     const tpl = (spec.tower || {}).coreTemplate, auto = { label: '核心範本改成「自動」', set: [{ kv: 'tower.coreTemplate', value: null }] };
     if (b.layout === 'ring' && tpl && tpl !== 'caseA') add('H2', 'conflict', '環狀車道只能配「案例 A」核心', `現在核心範本選的是「${TEMPLATE[tpl] || tpl}」。`, kvId('tower.coreTemplate'), [auto]);
+    if (b.layout === 'dualRamp' && tpl && tpl !== 'caseA' && tpl !== 'helixSplit') add('H2', 'note', '臨路雙坡道建議配「案例 A」核心', `現在選的是「${TEMPLATE[tpl] || tpl}」。這種排法的柱子離核心近，別的範本比較容易步行距離太長或碰到柱子。`, kvId('tower.coreTemplate'), [auto]);
     if (tpl === 'helixSplit' && b.layout !== 'helix') add('H2', 'conflict', '分離式核心只能配螺旋坡道', `現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('tower.coreTemplate'), [auto]);
     // 要算幾何的放最後；前面有會停下來的錯就先改那些
     if (!out.some(x => x.level === 'stop')) try { out.push(...basementIssue(spec)); } catch { /* 估不出來就不提示，由計算主機判斷 */ }
@@ -349,7 +364,7 @@
   // ---------- 算完：每一項不合格 → 原因、怎麼改 ----------
   const go = (label, target) => ({ label, target });
   const T = {
-    orient: go('平面方向邊', 'kv-basement_orientEdge'), entry: go('車道進出邊', 'kv-basement_entryEdge'), layout: go('坡道型式', 'kv-basement_layout'), core: go('核心範本', 'kv-tower_coreTemplate'),
+    orient: go('平面方向邊', 'kv-basement_orientEdge'), entry: go('車道進出邊', 'kv-basement_entryEdge'), exit: go('車道出口邊', 'kv-basement_exitEdge'), layout: go('坡道型式', 'kv-basement_layout'), core: go('核心範本', 'kv-tower_coreTemplate'),
     raise: go('1F 抬高', 'kv-basement_groundRaiseM'), b1: go('B1 用途', 'kv-basement_b1Use'), floors: go('地下室最多幾層', 'kv-basement_maxFloors'), base: go('各邊的地下室退縮', 'edge0-basementMode'),
     set: go('各邊退縮', 'edge0-groundM'), upper: go('2F 以上退縮', 'edge0-upperM'), survey: go('退縮問卷', 'sv-front-m'), cars: go('汽車級距', 'carTiers0-uptoM2'), motos: go('機車級距', 'motoTiers0-uptoM2'),
     land: go('使用分區與強度', 'parcel0-coverageRatio'), dig: go('開挖率', 'parcel0-excavationRatio'), height: go('高度上限', 'parcel0-maxHeightM'), uses: go('允許用途', 'parcel0-allowedUses'),
@@ -364,7 +379,7 @@
     L4: ['有地號不允許做辦公', '查都市計畫；可以做辦公，就在「允許用途」加上「辦公」兩個字。', [T.uses]],
     P2: ['機車位不夠', 'B1 用途選「機車」；或確認機車級距有沒有填對。', [T.b1, T.motos]],
     P4: ['坡道太陡或淨高不夠', '1F 抬高不要超過 1.2 m（或留空白），或換坡道型式。', [T.raise, T.layout]],
-    P5: ['車道口不夠寬', '換一條比較寬、比較長的臨路邊當「車道進出邊」。', [T.entry, T.orient]],
+    P5: ['車道口不夠寬，或坡道接不到路', '換一條比較寬、比較長的臨路邊當「車道進出邊」；環狀車道的坡道在後側，接不到路時改用別的坡道型式。', [T.entry, T.layout, T.orient]],
     P6: ['地下室超出開挖範圍或層數上限', '確認開挖率和地下室退縮；有填「地下室最多幾層」的話放寬。', [T.dig, T.floors, T.base]],
     C0: ['地下核心接不到地上', CORE, [T.core, T.orient, T.upper]], C4: ['標準層沒有蓋滿臨路面', '檢查臨路兩側的 2F 以上退縮。', [T.upper]], C8: ['核心跑到臨路那一側，1F 大廳沒有位置', CORE, [T.orient, T.core]],
     E1: ['有樓層超出退縮範圍', '檢查 2F 以上退縮和依高度加退。', [T.upper, T.fall]], E2: ['超過建蔽率', '確認建蔽率填對。', [T.land]], E3: ['超過容積', '確認容積率、獎勵與移轉填對。', [T.land]],
@@ -375,13 +390,25 @@
     R1: ['車道口開在門面', '換「車道進出邊」，讓車道從側邊或後面的路進出。', [T.entry]], S1: ['柱子穿過樓梯或電梯', CORE, [T.core, T.orient]], S2: ['地上和地下的樓梯、電梯沒有對齊', CORE, [T.core, T.orient]],
     S3: ['外牆離柱子太遠', '環狀車道的柱網和樓層對不上，換坡道型式或平面方向邊。', [T.layout, T.orient]], S4: ['上層多出柱子', '環狀車道的柱網和樓層對不上，換坡道型式或平面方向邊。', [T.layout, T.orient]],
   };
+  const DUAL = {   // 坡道型式是「臨路雙坡道」時，這幾項的改法不一樣
+    P4: ['臨路坡道太陡或淨高不夠', '1F 抬高到 1.5 m（這種坡道抬高越多越短）；B1 要停機車時坡度要到 1/8，改成停汽車可以縮短。', [T.raise, T.b1]],
+    P5: ['進口或出口不夠寬', '每個口要 3.5 m。換「車道進出邊」或「車道出口邊」，或兩個都留空白讓程式自己找。', [T.entry, T.exit]],
+    P2: ['機車位不夠', '機車停在 B1 用不到的角落。要更多機車，「B1 用途」改成「機車」；也確認機車級距有沒有填對。', [T.b1, T.motos]],
+    D1: ['車道轉彎太小（內側要 5 m）', '柱子或牆擋到轉彎。換「平面方向邊」，或換進、出口的邊再算一次。', [T.orient, T.entry, T.exit]],
+    D2: ['臨路坡道超出 1F 退縮線，或坡頂離路太近', '1F 抬高到 1.5 m 讓坡道變短；或換進、出口的邊。', [T.raise, T.entry, T.exit]],
+    D3: ['B1 在 1F 外面的部分太矮', '這部分的頂板最多高出地面 1.2 m，還是不夠高。1F 抬高改小一點。', [T.raise]],
+    D4: ['地下車道、車位或第二座樓梯排不好', '縮小地下室退縮（要當地規定允許），或換「平面方向邊」。', [T.base, T.orient]],
+  };
   function parkingRule(detail) {   // P1 有很多種原因，看程式回報的文字
+    if (/臨路側放不下兩條/.test(detail)) return ['臨路這一側放不下一進一出兩條坡道', '1F 抬高到 1.5 m、B1 停汽車（坡道比較短）、進出口的邊留空白；還是不行，就是臨路面太窄，改用別的坡道型式。', [T.raise, T.b1, T.entry, T.exit, T.layout]];
+    if (/放不下前車道、核心|臨路雙坡道排法：(地下室範圍太小|開挖上限)/.test(detail)) return ['地下室放不下繞核心的車道', '縮小地下室退縮（要當地規定允許）、確認開挖率；還是不行，就是基地太小，改用別的坡道型式。', [T.base, T.dig, T.layout]];
+    if (/出口邊/.test(detail) && /不是道路|不是有效的邊號/.test(detail)) return ['車道出口邊不是道路', '改選一條臨路的邊，或留空白讓程式自己選。', [T.exit]];
     if (/排不下繞行車道|開不到臨路邊/.test(detail)) return ['地下停車場排不下，所以後面的樓層都沒有算', '讓地下室有一個比較長的方正範圍：換「平面方向邊」、縮小地下室退縮（要當地規定允許）、1F 抬高到 1.2 m，或 B1 改放汽車。', [T.orient, T.base, T.raise, T.b1]];
     if (/需要指定車道進出邊/.test(detail)) return ['沒有指定車道進出邊', '這種坡道一定要選一條路當「車道進出邊」；不想指定就改回直線坡道。', [T.entry, T.layout]];
     if (/不是道路|不是有效的邊號/.test(detail)) return ['車道進出邊不是道路', '改選一條臨路的邊，或留空白讓程式自己選。', [T.entry]];
     if (/沒有臨路邊/.test(detail)) return ['沒有臨路的邊，車道沒有地方進出', '回「確認基地」把臨路的邊改成道路。', [go('各邊種類', 'edge0-kind')]];
     if (/停車級距只填到/.test(detail)) return ['停車級距沒有填到底', '最後一級的「樓地板到」要留空白（＝以上全部）。', [T.cars, T.motos]];
-    if (/凸字形|環狀車道|螺旋|後翼|面向車道進出邊/.test(detail)) return ['這種坡道不適合這塊地', '坡道型式先改回「直線坡道（預設）」；要保留的話，換「車道進出邊」或縮小地下室退縮。', [T.layout, T.entry, T.base]];
+    if (/凸字形|環狀車道|螺旋|後翼|面向車道進出邊/.test(detail)) return ['這種坡道不適合這塊地', '坡道型式改回「直線坡道（預設）」；基地臨路面寬、想多停車，可以試「臨路雙坡道」。要保留原本的，換「車道進出邊」或縮小地下室退縮。', [T.layout, T.entry, T.base]];
     if (/抬高/.test(detail)) return ['1F 抬高的數字不對', '填 0～1.5 m，或留空白用預設 1 m。', [T.raise]];
     if (/實設/.test(detail)) return ['車位不夠', '「地下室最多幾層」放寬或留空白；換「平面方向邊」讓每層多停幾輛；也確認汽車級距有沒有填對。', [T.floors, T.orient, T.cars]];
     return ['地下停車場算不出來', '先把坡道型式改回直線坡道、車道進出邊留空白再算一次。', [T.layout, T.entry]];
@@ -389,12 +416,13 @@
   const SYSTEM = /^(V\d|O\d|P7|K1$|K2$|P3$)/;   // 程式檢查自己畫的圖：不是使用者填錯
   function explain(checks, spec) {
     let found = []; try { found = spec ? review(spec) : []; } catch { found = []; }
+    const dual = ((spec || {}).basement || {}).layout === 'dualRamp' ? DUAL : {};
     const seen = new Set(), tested = suggestions(checks).some(x => x.ok);   // 主機已經試算過改法：不再放網頁自己估的，免得兩邊說法不同
     return (checks || []).filter(c => c.status === 'FAIL').flatMap(c => {
       const detail = String(c.detail || ''), own = found.filter(x => x.id === c.id && x.level !== 'note' && (c.id !== 'S0a' || /不一致/.test(detail)));
       if (seen.has(c.id)) return []; seen.add(c.id);
       if (SYSTEM.test(c.id)) return [{ id: c.id, title: '程式自己畫的圖沒有通過檢查', why: detail, how: '這不是你填錯。請把這個任務告訴管理員；也可以先換核心範本或平面方向邊再算一次。', go: [T.core, T.orient], fixes: [], system: true }];
-      const [title, how, to] = (c.id === 'P1' ? parkingRule(detail) : RULE[c.id]) || [c.name || c.id, '這一項還沒有對應的說明，請看原因；可以先換「核心範本」或「平面方向邊」再算一次。', [T.core, T.orient]];
+      const [title, how, to] = (c.id === 'P1' ? parkingRule(detail) : dual[c.id] || RULE[c.id] || DUAL[c.id]) || [c.name || c.id, '這一項還沒有對應的說明，請看原因；可以先換「核心範本」或「平面方向邊」再算一次。', [T.core, T.orient]];
       const edge = /邊 (\d+)/.exec(detail), at = c.id === 'S0' && edge ? [go(`邊 ${edge[1]} 的退縮`, `edge${edge[1]}-groundM`)] : to;
       if (own.length) return own.map(x => ({ id: c.id, target: x.target, title: c.id === 'P1' ? title : x.title, why: c.id === 'P1' ? x.why.replace(/只改一兩格估不到.*$|（這是送出前的估計[^）]*）/, '') : x.why, how: c.id === 'P1' && tested ? `最快是套用上面「程式試算過」的設定。想自己調：${how}` : how, go: at, fixes: c.id === 'P1' && tested ? [] : x.fixes }));
       return [{ id: c.id, title, why: detail, how, go: at, fixes: [] }];

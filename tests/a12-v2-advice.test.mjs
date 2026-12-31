@@ -132,3 +132,36 @@ test('wiring: form and results use the same rules file, and it is not possible t
   assert.match(form, /if \(lastSpec && warns\.length && sendKey !== warnKey\(warns\)\)/);
   assert.match(embedded, /if \(version !== session\) return;   \/\/ never hand one member's site/);
 });
+
+test('臨路雙坡道: no entrance edge needed, says how the ramps get shorter, and checks the exit edge', () => {
+  const dual = (over = {}) => { const s = site(); s.basement = { layout: 'dualRamp', ...over }; return s; };
+  assert.deepEqual(review(dual({ groundRaiseM: 1.5 })), []);   // 進出口都可以留空白
+  const [note] = review(dual());
+  assert.equal(note.level, 'note');
+  assert.match(note.why, /每條要 17 m；抬高到 1\.5 m 只要 14 m/);   // 下 2.5 m：8 + 1.5 × 6；下 2.0 m：8 + 1 × 6
+  assert.deepEqual(note.fixes[0].set, [{ kv: 'basement.groundRaiseM', value: 1.5 }]);
+  assert.match(review(dual({ b1Use: 'motorcycles' }))[0].why, /每條要 20 m；抬高到 1\.5 m 只要 16 m/);   // 停機車：全段 1/8
+  const x = only(dual({ groundRaiseM: 1.5, exitEdge: 2 }), 'P1');
+  assert.equal(x.level, 'stop'); assert.match(x.title, /出口邊.*不是道路/); assert.deepEqual(x.fixes[0].set, [{ kv: 'basement.exitEdge', value: null }]);
+  assert.match(only(dual({ groundRaiseM: 1.5, entryEdge: 2 }), 'P1').fixes[0].label, /空白/);
+  const other = site(); other.basement = { exitEdge: 0 };
+  assert.equal(review(other).find(i => /出口邊/.test(i.title)).level, 'note');
+  assert.equal(review({ ...dual({ groundRaiseM: 1.5 }), tower: { coreTemplate: 'vestibule' } })[0].level, 'note');
+});
+test('臨路雙坡道: every failure says where to change, and the raise advice is not the straight-ramp one', () => {
+  const spec = { ...site(), basement: { layout: 'dualRamp', groundRaiseM: 1.5 } };
+  const why = (id, detail = 'x') => explain([{ id, name: id, status: 'FAIL', detail }], spec)[0];
+  for (const id of ['P2', 'P4', 'P5', 'D1', 'D2', 'D3', 'D4']) { const x = why(id); assert.ok(x.title && x.how && x.go.length, id); assert.doesNotMatch(x.how, /還沒有對應的說明/); }
+  assert.match(why('P4').how, /抬高到 1\.5 m/);
+  assert.match(explain([{ id: 'P4', status: 'FAIL', detail: 'x' }], site())[0].how, /不要超過 1\.2 m/);   // 直線坡道照舊
+  assert.match(why('P1', '臨路雙坡道排法：臨路側放不下兩條 18.2 m 長的坡道（各下 2.70 m；要在 1F 退縮線以內…）。坡道可以縮短的改法：1F 抬高到 1.5 m').title, /放不下一進一出兩條坡道/);
+  assert.match(why('P1', '臨路雙坡道排法：地下室放不下前車道、核心和核心後方的弧形坡道（約需寬 22 m、從主要道路側 1F 退縮線往內 28 m）').title, /放不下繞核心的車道/);
+  assert.match(why('P1', '指定的車道出口邊 2（鄰地境界線）不是道路').title, /出口邊/);
+  assert.match(why('P1', '環狀車道排法放不下').how, /臨路雙坡道/);
+});
+test('the form offers 臨路雙坡道 with its exit edge', () => {
+  const schema = JSON.parse(/<script type="application\/json" id="schema">(.*?)<\/script>/s.exec(read('a12-v2/form.html'))[1]);
+  const kv = Object.values(schema.kv).flat();
+  assert.ok(kv.find(f => f.path === 'basement.layout').options.some(o => o[1] === 'dualRamp'));
+  assert.equal(kv.find(f => f.path === 'basement.exitEdge').kind, 'int');
+});
