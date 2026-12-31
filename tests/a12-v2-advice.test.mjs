@@ -147,6 +147,9 @@ test('臨路雙坡道: no entrance edge needed, says how the ramps get shorter, 
   const other = site(); other.basement = { exitEdge: 0 };
   assert.equal(review(other).find(i => /出口邊/.test(i.title)).level, 'note');
   assert.equal(review({ ...dual({ groundRaiseM: 1.5 }), tower: { coreTemplate: 'vestibule' } })[0].level, 'note');
+  assert.deepEqual(review({ ...dual({ groundRaiseM: 1.5 }), tower: { coreTemplate: 'rearCentre' } }), []);
+  const lone = only({ ...site(), tower: { coreTemplate: 'rearCentre' } }, 'P1');   // 後側正中核心只能配臨路雙坡道
+  assert.equal(lone.level, 'stop'); assert.deepEqual(lone.fixes.map(x => x.set[0]), [{ kv: 'basement.layout', value: 'dualRamp' }, { kv: 'tower.coreTemplate', value: null }]);
 });
 test('臨路雙坡道: every failure says where to change, and the raise advice is not the straight-ramp one', () => {
   const spec = { ...site(), basement: { layout: 'dualRamp', groundRaiseM: 1.5 } };
@@ -156,6 +159,11 @@ test('臨路雙坡道: every failure says where to change, and the raise advice 
   assert.match(explain([{ id: 'P4', status: 'FAIL', detail: 'x' }], site())[0].how, /不要超過 1\.2 m/);   // 直線坡道照舊
   assert.match(why('P1', '臨路雙坡道排法：臨路側放不下兩條 18.2 m 長的坡道（各下 2.70 m；要在 1F 退縮線以內…）。坡道可以縮短的改法：1F 抬高到 1.5 m').title, /放不下一進一出兩條坡道/);
   assert.match(why('P1', '臨路雙坡道排法：地下室放不下前車道、核心和核心後方的弧形坡道（約需寬 22 m、從主要道路側 1F 退縮線往內 28 m）').title, /放不下繞核心的車道/);
+  assert.match(why('P1', '臨路雙坡道排法：2F 以上退縮線內放不下後側正中的核心和八條柱線。核心範本留空白，程式會改用案例 A 核心').how, /改「自動」/);
+  assert.match(why('P1', '核心範本「後側正中」只能配「臨路雙坡道」：坡道型式改選…').title, /只能配臨路雙坡道/);
+  assert.match(why('H4', '地上 12 層，超過 10 層要設緊急昇降機，這個核心沒有：核心範本改「案例 A」或留空白').how, /改「自動」/);
+  assert.match(why('H2', '範本「後側正中（兩座一般安全梯）」：…').how, /地下 2 層/); assert.match(why('S1', '塔樓柱 18 支…；問題：①D 柱在車道或坡道上').title, /直通最底層/);
+  assert.doesNotMatch(why('H4', '緊急昇降機間 9.8 m²').title, /10 層/);   // 別的核心照舊
   assert.match(why('P1', '指定的車道出口邊 2（鄰地境界線）不是道路').title, /出口邊/);
   assert.match(why('P1', '環狀車道排法放不下').how, /臨路雙坡道/);
 });
@@ -164,4 +172,5 @@ test('the form offers 臨路雙坡道 with its exit edge', () => {
   const kv = Object.values(schema.kv).flat();
   assert.ok(kv.find(f => f.path === 'basement.layout').options.some(o => o[1] === 'dualRamp'));
   assert.equal(kv.find(f => f.path === 'basement.exitEdge').kind, 'int');
+  assert.ok(kv.find(f => f.path === 'tower.coreTemplate').options.some(o => o[1] === 'rearCentre'));
 });

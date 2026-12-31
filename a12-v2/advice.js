@@ -17,7 +17,7 @@
   };
   const kvId = path => 'kv-' + path.replace(/\./g, '_');
   const LAYOUT = { helix: '螺旋坡道', rearRamp: '後翼直線坡道', ring: '環狀車道', dualRamp: '臨路雙坡道' };
-  const TEMPLATE = { vestibule: '標準（兩間排煙室）', balcony: 'A 梯陽台＋B 梯排煙室兼梯廳', caseA: '案例 A（陽台在長邊）', compact: '緊湊（U 形坡道內側）', helixSplit: '分離式（螺旋坡道）' };
+  const TEMPLATE = { vestibule: '標準（兩間排煙室）', balcony: 'A 梯陽台＋B 梯排煙室兼梯廳', caseA: '案例 A（陽台在長邊）', compact: '緊湊（U 形坡道內側）', helixSplit: '分離式（螺旋坡道）', rearCentre: '後側正中（臨路雙坡道，兩座一般安全梯）' };
 
   // ---------- 退縮問卷 ↔ 各邊（autoplan/edges.py survey_check 的同一套判斷） ----------
   const answer = v => (v && typeof v === 'object' ? v.m : v);
@@ -354,7 +354,8 @@
     if (b.layout === 'ring' && b.b1Use === 'cars') add('P1', 'stop', '環狀車道的 B1 只能放機車', '現在 B1 用途選的是汽車。', kvId('basement.b1Use'), [{ label: 'B1 用途改成「機車」', set: [{ kv: 'basement.b1Use', value: 'motorcycles' }] }, straight]);
     const tpl = (spec.tower || {}).coreTemplate, auto = { label: '核心範本改成「自動」', set: [{ kv: 'tower.coreTemplate', value: null }] };
     if (b.layout === 'ring' && tpl && tpl !== 'caseA') add('H2', 'conflict', '環狀車道只能配「案例 A」核心', `現在核心範本選的是「${TEMPLATE[tpl] || tpl}」。`, kvId('tower.coreTemplate'), [auto]);
-    if (b.layout === 'dualRamp' && tpl && tpl !== 'caseA' && tpl !== 'helixSplit') add('H2', 'note', '臨路雙坡道建議配「案例 A」核心', `現在選的是「${TEMPLATE[tpl] || tpl}」。這種排法的柱子離核心近，別的範本比較容易步行距離太長或碰到柱子。`, kvId('tower.coreTemplate'), [auto]);
+    if (b.layout === 'dualRamp' && tpl && !['rearCentre', 'caseA', 'helixSplit'].includes(tpl)) add('H2', 'note', '臨路雙坡道建議把核心範本留給程式選', `現在選的是「${TEMPLATE[tpl] || tpl}」。自動會先用「後側正中」（柱子從最上層直通最底層），排不下才換「案例 A」；別的範本比較容易步行距離太長或碰到柱子。`, kvId('tower.coreTemplate'), [auto]);
+    if (tpl === 'rearCentre' && b.layout !== 'dualRamp') add('P1', 'stop', '「後側正中」核心只能配臨路雙坡道', `現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('tower.coreTemplate'), [{ label: '坡道型式改成「臨路雙坡道」', set: [{ kv: 'basement.layout', value: 'dualRamp' }] }, auto]);
     if (tpl === 'helixSplit' && b.layout !== 'helix') add('H2', 'conflict', '分離式核心只能配螺旋坡道', `現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('tower.coreTemplate'), [auto]);
     // 要算幾何的放最後；前面有會停下來的錯就先改那些
     if (!out.some(x => x.level === 'stop')) try { out.push(...basementIssue(spec)); } catch { /* 估不出來就不提示，由計算主機判斷 */ }
@@ -399,7 +400,14 @@
     D3: ['B1 在 1F 外面的部分太矮', '這部分的頂板最多高出地面 1.2 m，還是不夠高。1F 抬高改小一點。', [T.raise]],
     D4: ['地下車道、車位或第二座樓梯排不好', '縮小地下室退縮（要當地規定允許），或換「平面方向邊」。', [T.base, T.orient]],
   };
+  const REAR = {   // 「後側正中」核心（臨路雙坡道自動用的那個）：說明文字會提到它
+    H2: ['安全梯的種類或位置不符合', '「後側正中」核心用一般安全梯，只能到地上 14 層、地下 2 層。核心範本改「自動」，程式會自己換；或「地下室最多幾層」填 2。', [T.core, T.floors]],
+    H4: ['樓層超過 10 層，要有緊急昇降機', '「後側正中」核心沒有緊急昇降機。核心範本改「自動」，程式會換成「案例 A」。', [T.core]],
+    S1: ['塔樓的柱子沒有直通最底層', '柱子碰到車道、車位或樓梯。核心範本改「自動」再算一次，或換「平面方向邊」。', [T.core, T.orient]],
+  };
   function parkingRule(detail) {   // P1 有很多種原因，看程式回報的文字
+    if (/「後側正中」只能配/.test(detail)) return ['「後側正中」核心只能配臨路雙坡道', '坡道型式改選「臨路雙坡道」，或核心範本改「自動」。', [T.layout, T.core]];
+    if (/後側正中/.test(detail)) return ['這塊地放不下「後側正中」核心', '核心範本改「自動」，程式會改用「案例 A」核心；想保留的話，把地下室退縮、2F 以上退縮改小（要當地規定允許）。', [T.core, T.base, T.upper]];
     if (/臨路側放不下兩條/.test(detail)) return ['臨路這一側放不下一進一出兩條坡道', '1F 抬高到 1.5 m、B1 停汽車（坡道比較短）、進出口的邊留空白；還是不行，就是臨路面太窄，改用別的坡道型式。', [T.raise, T.b1, T.entry, T.exit, T.layout]];
     if (/放不下前車道、核心|臨路雙坡道排法：(地下室範圍太小|開挖上限)/.test(detail)) return ['地下室放不下繞核心的車道', '縮小地下室退縮（要當地規定允許）、確認開挖率；還是不行，就是基地太小，改用別的坡道型式。', [T.base, T.dig, T.layout]];
     if (/出口邊/.test(detail) && /不是道路|不是有效的邊號/.test(detail)) return ['車道出口邊不是道路', '改選一條臨路的邊，或留空白讓程式自己選。', [T.exit]];
@@ -422,7 +430,7 @@
       const detail = String(c.detail || ''), own = found.filter(x => x.id === c.id && x.level !== 'note' && (c.id !== 'S0a' || /不一致/.test(detail)));
       if (seen.has(c.id)) return []; seen.add(c.id);
       if (SYSTEM.test(c.id)) return [{ id: c.id, title: '程式自己畫的圖沒有通過檢查', why: detail, how: '這不是你填錯。請把這個任務告訴管理員；也可以先換核心範本或平面方向邊再算一次。', go: [T.core, T.orient], fixes: [], system: true }];
-      const [title, how, to] = (c.id === 'P1' ? parkingRule(detail) : dual[c.id] || RULE[c.id] || DUAL[c.id]) || [c.name || c.id, '這一項還沒有對應的說明，請看原因；可以先換「核心範本」或「平面方向邊」再算一次。', [T.core, T.orient]];
+      const [title, how, to] = (c.id === 'P1' ? parkingRule(detail) : (/後側正中|這個核心沒有|塔樓柱/.test(detail) && REAR[c.id]) || dual[c.id] || RULE[c.id] || DUAL[c.id]) || [c.name || c.id, '這一項還沒有對應的說明，請看原因；可以先換「核心範本」或「平面方向邊」再算一次。', [T.core, T.orient]];
       const edge = /邊 (\d+)/.exec(detail), at = c.id === 'S0' && edge ? [go(`邊 ${edge[1]} 的退縮`, `edge${edge[1]}-groundM`)] : to;
       if (own.length) return own.map(x => ({ id: c.id, target: x.target, title: c.id === 'P1' ? title : x.title, why: c.id === 'P1' ? x.why.replace(/只改一兩格估不到.*$|（這是送出前的估計[^）]*）/, '') : x.why, how: c.id === 'P1' && tested ? `最快是套用上面「程式試算過」的設定。想自己調：${how}` : how, go: at, fixes: c.id === 'P1' && tested ? [] : x.fixes }));
       return [{ id: c.id, title, why: detail, how, go: at, fixes: [] }];

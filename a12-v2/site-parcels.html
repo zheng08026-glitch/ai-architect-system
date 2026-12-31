@@ -1756,7 +1756,7 @@ function mapPane() {
     MAPV.box = h('div', { id: 'mapBox', role: 'application', 'aria-label': '地籍地圖，點一下地號加入基地' });
     setTimeout(async () => {
       try {
-        MAPV.shot = await import('./nlsc-shot.js?v=20261230-advice1'); const mod = MAPV.mod = await import('./parcel-map.js?v=20261230-advice1');
+        MAPV.shot = await import('./nlsc-shot.js?v=20261231-dual1'); const mod = MAPV.mod = await import('./parcel-map.js?v=20261231-dual1');
         MAPV.map = await mod.createMap(MAPV.box, { picked: () => S.picks, toggle: togglePick, say: mapSay, at: (c, has) => { if (MAPV.need !== !has || MAPV.where !== c) { MAPV.need = !has; MAPV.where = c; paintNlsc(); } }, wait: n => { MAPV.wait = n; if (S.mode !== 'map') return; if (n) { updateMapBar(); tellForm(); } else updateResults(); }, start: placeAt(mod, S.county) }); paintNlsc();
       } catch (e) { MAPV.box = null; mapSay('地圖載入失敗，請重新整理再試，或改用「地籍截圖描繪」。', 'warn'); }
     }, 0);
