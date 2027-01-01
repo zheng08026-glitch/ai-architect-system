@@ -161,9 +161,9 @@ test('臨路雙坡道: every failure says where to change, and the raise advice 
   assert.match(why('P1', '臨路雙坡道排法：地下室放不下前車道、核心和核心後方的弧形坡道（約需寬 22 m、從主要道路側 1F 退縮線往內 28 m）').title, /放不下繞核心的車道/);
   assert.match(why('P1', '臨路雙坡道排法：2F 以上退縮線內放不下後側正中的核心和八條柱線。核心範本留空白，程式會改用案例 A 核心').how, /改「自動」/);
   assert.match(why('P1', '核心範本「後側正中」只能配「臨路雙坡道」：坡道型式改選…').title, /只能配臨路雙坡道/);
-  assert.match(why('H4', '地上 12 層，超過 10 層要設緊急昇降機，高層版核心在這裡放不下：核心範本改「案例 A」或留空白').how + why('H4', '需 2 座（10 層以上…），核心有 1 座，B2 到最上層同一個井；機間（兼梯廳）2F 以上 22.5 m²').how, /改「自動」.*1,500 m²/s);
+  assert.match(why('H4', '地上 12 層，超過 10 層要設緊急昇降機，這個核心加不進去：核心範本改「案例 A」或留空白').how + why('H4', '需 2 座（10 層以上…），核心有 1 座，B2 到最上層同一個井；機間（兼梯廳）2F 以上 22.5 m²').how, /改「自動」.*1,500 m²/s);
   assert.match(why('H4', '需 1 座…；機間（兼梯廳）2F 以上 22.5 m²；1F 找不到門外通道寬 4 m 以上的出口').how, /4 m 寬的通道/);
-  assert.match(why('H2', '範本「後側正中高層版（兩座特別安全梯＋緊急昇降機）」：…問題：地下第二座樓梯旁邊沒有排煙室').how, /排煙室.*10 層以下/);
+  assert.match(why('H2', '範本「後側正中（兩座特別安全梯＋緊急昇降機）」：…問題：地下第二座樓梯旁邊沒有排煙室').how, /地下 3 層以下.*50 m 以上.*排煙室.*地下改成 2 層/);
   assert.match(why('T2', '總樓地板…÷ 空地…＝15.6，上限 15').how, /商業區 30、其他 15/); assert.match(why('S1', '塔樓柱 18 支…；問題：①D 柱在車道或坡道上').title, /直通最底層/);
   assert.doesNotMatch(why('H4', '緊急昇降機間 9.8 m²').title, /10 層/);   // 別的核心照舊
   assert.match(why('P1', '指定的車道出口邊 2（鄰地境界線）不是道路').title, /出口邊/);
@@ -176,6 +176,6 @@ test('the form offers 臨路雙坡道 with its exit edge', () => {
   assert.equal(kv.find(f => f.path === 'basement.exitEdge').kind, 'int');
   const core = kv.find(f => f.path === 'tower.coreTemplate');
   assert.ok(core.options.some(o => o[1] === 'rearCentre'));
-  assert.ok(!core.options.some(o => o[1] === 'rearHigh'));   // 高層版由程式依層數自動換，不給使用者選
-  assert.match(core.note, /超過十層.*自動換高層版/);
+  for (const k of ['rearLift', 'rearStair', 'rearHigh']) assert.ok(!core.options.some(o => o[1] === k));   // 由程式依層數、高度自動決定，不給使用者選
+  assert.match(core.note, /超過十層自動加緊急昇降機.*十五層以上或高度 50 m 以上自動改特別安全梯/);
 });
