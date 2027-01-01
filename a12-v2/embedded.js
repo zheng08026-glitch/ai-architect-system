@@ -130,11 +130,11 @@ function formatTime(seconds) {
 
 
 export async function mount(host, platform) {
-  try { await import(asset('./advice.js?v=20261231-dual1')); } catch { /* 填寫規則（和表單同一份）載不到時，結果頁照樣顯示檢核表 */ }
+  try { await import(asset('./advice.js?v=20270101-high1')); } catch { /* 填寫規則（和表單同一份）載不到時，結果頁照樣顯示檢核表 */ }
   const shadow = host.attachShadow({ mode: 'open' });
   await new Promise((resolve, reject) => {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20261231-dual1');
+    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20270101-high1');
     link.onload = resolve; link.onerror = () => reject(Error('A12 樣式載入失敗，請重試。'));
     shadow.append(link);
   });
@@ -179,7 +179,7 @@ export async function mount(host, platform) {
   async function loadForm(email, version) {
     const id = await draftId(email);
     if (version !== check) return;
-    const src = asset(`./form.html?v=20261231-dual1&embed=aias&draft=${id}`);
+    const src = asset(`./form.html?v=20270101-high1&embed=aias&draft=${id}`);
     if (ui.form.getAttribute('src') !== src) { formReady = false; ui.form.setAttribute('src', src); }
   }
   function unloadForm() { formReady = false; pendingLoad = null; formJob = null; ui.form.removeAttribute('src'); }

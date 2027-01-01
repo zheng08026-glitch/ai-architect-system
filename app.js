@@ -417,7 +417,7 @@ let siteEditorPromise = null;
 let a11EditorPromise = null;
 const A12_EDITORS = [
   {id: "A12_1", hostId: "a12Host", name: "A12-1", load: () => import('./a12/embedded.js?v=20261213-a12'), mounted: null},
-  {id: "A12_V2", hostId: "a12v2Host", name: "A12-v2", load: () => import('./a12-v2/embedded.js?v=20261231-dual1'), mounted: null},
+  {id: "A12_V2", hostId: "a12v2Host", name: "A12-v2", load: () => import('./a12-v2/embedded.js?v=20270101-high1'), mounted: null},
 ];
 
 function renderA12Editor(system) {
