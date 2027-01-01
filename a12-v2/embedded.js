@@ -130,11 +130,11 @@ function formatTime(seconds) {
 
 
 export async function mount(host, platform) {
-  try { await import(asset('./advice.js?v=20270101-need1')); } catch { /* 填寫規則（和表單同一份）載不到時，結果頁照樣顯示檢核表 */ }
+  try { await import(asset('./advice.js?v=20270101-size1')); } catch { /* 填寫規則（和表單同一份）載不到時，結果頁照樣顯示檢核表 */ }
   const shadow = host.attachShadow({ mode: 'open' });
   await new Promise((resolve, reject) => {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20270101-need1');
+    link.rel = 'stylesheet'; link.href = asset('./embedded.css?v=20270101-size1');
     link.onload = resolve; link.onerror = () => reject(Error('A12 樣式載入失敗，請重試。'));
     shadow.append(link);
   });
@@ -179,7 +179,7 @@ export async function mount(host, platform) {
   async function loadForm(email, version) {
     const id = await draftId(email);
     if (version !== check) return;
-    const src = asset(`./form.html?v=20270101-need1&embed=aias&draft=${id}`);
+    const src = asset(`./form.html?v=20270101-size1&embed=aias&draft=${id}`);
     if (ui.form.getAttribute('src') !== src) { formReady = false; ui.form.setAttribute('src', src); }
   }
   function unloadForm() { formReady = false; pendingLoad = null; formJob = null; ui.form.removeAttribute('src'); }
@@ -342,7 +342,7 @@ export async function mount(host, platform) {
           ui.stage.textContent = '計算中：容積、退縮、地下停車、核心範本比較、各層平面、剖面立面、檢核…';
           ui.bar.style.width = `${Math.min(92, 12 + since * 0.8)}%`;
         }
-        ui.elapsed.textContent = `已經過 ${formatTime(since)}，小基地約 1～2 分鐘，基地較大時會更久。可以離開此頁，之後在「我的 A12 任務」查看。`;
+        ui.elapsed.textContent = `已經過 ${formatTime(since)}，小基地約 1～2 分鐘，基地較大時會更久，臨路雙坡道約 3～9 分鐘。可以離開此頁，之後在「我的 A12 任務」查看。`;
       } catch {
         failures += 1;
         if (failures >= FAIL_LIMIT) { ui.elapsed.textContent = '連線暫時中斷，計算仍會在背景進行，請稍後按「重新整理」查看。'; watching = null; break; }

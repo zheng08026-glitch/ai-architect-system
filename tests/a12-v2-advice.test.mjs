@@ -151,6 +151,25 @@ test('臨路雙坡道: no entrance edge needed, says how the ramps get shorter, 
   const lone = only({ ...site(), tower: { coreTemplate: 'rearCentre' } }, 'P1');   // 後側正中核心只能配臨路雙坡道
   assert.equal(lone.level, 'stop'); assert.deepEqual(lone.fixes.map(x => x.set[0]), [{ kv: 'basement.layout', value: 'dualRamp' }, { kv: 'tower.coreTemplate', value: null }]);
 });
+test('臨路雙坡道 stops above the size the host can finish in time, and the offered repair clears it', () => {
+  const big = (w, d, basement = {}, more = {}) => { const s = site(more); s.site.polygon = [[0, 0], [w, 0], [w, d], [0, d]]; s.land.parcels[0].areaM2 = w * d; s.basement = { layout: 'dualRamp', groundRaiseM: 1.5, ...basement }; return s; };
+  const stops = spec => review(spec).filter(x => x.level === 'stop');
+  assert.deepEqual(stops(big(60, 50)), []);                        // 剛好在上限
+  const x = stops(big(60, 51)); assert.equal(x.length, 1);
+  assert.match(x[0].title, /超過 3,000 m²/); assert.match(x[0].why, /約 3,060 m².*時限內算不完/); assert.equal(x[0].target, 'kv-basement_layout');
+  const turned = big(60, 51); turned.site.polygon.reverse(); assert.equal(stops(turned).length, 1);   // 順時針畫的也一樣
+  assert.deepEqual(stops(big(60, 51, { layout: null, groundRaiseM: 1 })), []);      // 別的坡道型式不受影響
+  for (const tower of [{}, { coreTemplate: 'rearCentre' }]) for (const groundRaiseM of [1, 1.5]) {   // 照按鈕改完，不會又冒出別的錯
+    const s = big(60, 51, { groundRaiseM }, { tower: { ...tower } }), fix = stops(s)[0].fixes[0];
+    for (const c of fix.set) { const [k, p] = c.kv.split('.'); (s[k] ||= {})[p] = c.value; }
+    assert.deepEqual(review(s).filter(y => y.level === 'stop' || y.id === 'P4'), [], fix.label);
+    assert.equal(/自動/.test(fix.label), Boolean(tower.coreTemplate)); assert.equal(/1F 抬高/.test(fix.label), groundRaiseM > 1.2);
+  }
+  const lone = (w, d) => stops(big(w, d, { layout: null, groundRaiseM: 1 }, { tower: { coreTemplate: 'rearCentre' } }))[0].fixes.map(f => f.set[0].value);
+  assert.deepEqual(lone(60, 50), ['dualRamp', null]); assert.deepEqual(lone(60, 51), [null]);   // 太大就不建議改成臨路雙坡道，免得按了又被擋
+  const form = read('a12-v2/form.html'), rules = read('a12-v2/advice.js');   // 說明和規則同一個數字
+  assert.match(form, /臨路雙坡道目前限基地 3,000 m² 以內/); assert.match(rules, /DUAL_MAX_M2 = 3000;/); assert.equal(rules.match(/目前限基地 3,000 m² 以內/g).length, 2);
+});
 test('臨路雙坡道: every failure says where to change, and the raise advice is not the straight-ramp one', () => {
   const spec = { ...site(), basement: { layout: 'dualRamp', groundRaiseM: 1.5 } };
   const why = (id, detail = 'x') => explain([{ id, name: id, status: 'FAIL', detail }], spec)[0];

@@ -88,6 +88,7 @@
 
   // ---------- 幾何：地下室放得下坡道和車道嗎（autoplan/basement.py 直線坡道的尺寸） ----------
   const P = { aisle: 6, stall: 5.5, wall: 0.6, curb: 0.3, buffer: 2, b1: 4.2, b: 3.5, raise: 1, raiseMax: 1.5, h1: 6, beam: 0.9, clear: 2.1, reach: 3, laneOne: 3.5, laneTwo: 5.5, end: 4, endSlope: 1 / 8 };
+  const DUAL_MAX_M2 = 3000;   // 臨路雙坡道：基地再大，計算主機單件 600 秒內算不完（2027-01-01 用虛構基地實測；引擎加快後再放寬）
   const area2 = pts => pts.reduce((a, [x, y], i) => { const [u, v] = pts[(i + 1) % pts.length]; return a + x * v - u * y; }, 0);
   const dist = (px, py, a, b) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
@@ -355,7 +356,14 @@
     const tpl = (spec.tower || {}).coreTemplate, auto = { label: '核心範本改成「自動」', set: [{ kv: 'tower.coreTemplate', value: null }] };
     if (b.layout === 'ring' && tpl && tpl !== 'caseA') add('H2', 'conflict', '環狀車道只能配「案例 A」核心', `現在核心範本選的是「${TEMPLATE[tpl] || tpl}」。`, kvId('tower.coreTemplate'), [auto]);
     if (b.layout === 'dualRamp' && tpl && !['rearCentre', 'caseA', 'helixSplit'].includes(tpl)) add('H2', 'note', '臨路雙坡道建議把核心範本留給程式選', `現在選的是「${TEMPLATE[tpl] || tpl}」。自動會先用「後側正中」（柱子從最上層直通最底層；超過 10 層自動加緊急昇降機，15 層以上或 50 m 以上自動改特別安全梯），排不下才換「案例 A」；別的範本比較容易步行距離太長或碰到柱子。`, kvId('tower.coreTemplate'), [auto]);
-    if (tpl === 'rearCentre' && b.layout !== 'dualRamp') add('P1', 'stop', '「後側正中」核心只能配臨路雙坡道', `現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('tower.coreTemplate'), [{ label: '坡道型式改成「臨路雙坡道」', set: [{ kv: 'basement.layout', value: 'dualRamp' }] }, auto]);
+    const size = pts.length >= 3 ? Math.abs(area2(pts)) / 2 : 0;
+    if (b.layout === 'dualRamp' && size > DUAL_MAX_M2) {
+      const low = raiseLimit({ ...b, layout: null }), high = num(b.groundRaiseM) && b.groundRaiseM > low + 1e-9;   // 一起改掉只有雙坡道才能用的設定
+      add('P1', 'stop', `基地超過 ${DUAL_MAX_M2.toLocaleString('en-US')} m²，還不能用「臨路雙坡道」`, `基地圖形約 ${Math.round(size).toLocaleString('en-US')} m²。這種坡道要反覆試核心和車道的位置，基地太大時主機會在時限內算不完，拿不到結果。請先改用其他坡道型式，或只送其中一部分基地。`, kvId('basement.layout'), [{
+        label: `坡道型式改成「直線坡道（預設）」${tpl === 'rearCentre' ? '，核心範本改成「自動」' : ''}${high ? `，1F 抬高改成 ${g(low)} m` : ''}`,
+        set: [...straight.set, ...(tpl === 'rearCentre' ? auto.set : []), ...(high ? [{ kv: 'basement.groundRaiseM', value: low }] : [])] }]);
+    }
+    if (tpl === 'rearCentre' && b.layout !== 'dualRamp') add('P1', 'stop', '「後側正中」核心只能配臨路雙坡道', `現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('tower.coreTemplate'), [...(size > DUAL_MAX_M2 ? [] : [{ label: '坡道型式改成「臨路雙坡道」', set: [{ kv: 'basement.layout', value: 'dualRamp' }] }]), auto]);
     if (tpl === 'helixSplit' && b.layout !== 'helix') add('H2', 'conflict', '分離式核心只能配螺旋坡道', `現在坡道型式是${b.layout ? LAYOUT[b.layout] : '直線坡道'}。`, kvId('tower.coreTemplate'), [auto]);
     // 要算幾何的放最後；前面有會停下來的錯就先改那些
     if (!out.some(x => x.level === 'stop')) try { out.push(...basementIssue(spec)); } catch { /* 估不出來就不提示，由計算主機判斷 */ }
@@ -408,7 +416,7 @@
     S1: ['塔樓的柱子沒有直通最底層', '柱子碰到車道、車位或樓梯。核心範本改「自動」再算一次，或換「平面方向邊」。', [T.core, T.orient]],
   };
   function parkingRule(detail) {   // P1 有很多種原因，看程式回報的文字
-    if (/「後側正中」只能配/.test(detail)) return ['「後側正中」核心只能配臨路雙坡道', '坡道型式改選「臨路雙坡道」，或核心範本改「自動」。', [T.layout, T.core]];
+    if (/「後側正中」只能配/.test(detail)) return ['「後側正中」核心只能配臨路雙坡道', '坡道型式改選「臨路雙坡道」（目前限基地 3,000 m² 以內），或核心範本改「自動」。', [T.layout, T.core]];
     if (/後側正中/.test(detail)) return ['這塊地放不下「後側正中」核心', '核心範本改「自動」，程式會改用「案例 A」核心；想保留的話，把地下室退縮、2F 以上退縮改小（要當地規定允許）。', [T.core, T.base, T.upper]];
     if (/臨路側放不下兩條/.test(detail)) return ['臨路這一側放不下一進一出兩條坡道', '1F 抬高到 1.5 m、B1 停汽車（坡道比較短）、進出口的邊留空白；還是不行，就是臨路面太窄，改用別的坡道型式。', [T.raise, T.b1, T.entry, T.exit, T.layout]];
     if (/放不下前車道、核心|臨路雙坡道排法：(地下室範圍太小|開挖上限)/.test(detail)) return ['地下室放不下繞核心的車道', '縮小地下室退縮（要當地規定允許）、確認開挖率；還是不行，就是基地太小，改用別的坡道型式。', [T.base, T.dig, T.layout]];
@@ -418,7 +426,7 @@
     if (/不是道路|不是有效的邊號/.test(detail)) return ['車道進出邊不是道路', '改選一條臨路的邊，或留空白讓程式自己選。', [T.entry]];
     if (/沒有臨路邊/.test(detail)) return ['沒有臨路的邊，車道沒有地方進出', '回「確認基地」把臨路的邊改成道路。', [go('各邊種類', 'edge0-kind')]];
     if (/停車級距只填到/.test(detail)) return ['停車級距沒有填到底', '最後一級的「樓地板到」要留空白（＝以上全部）。', [T.cars, T.motos]];
-    if (/凸字形|環狀車道|螺旋|後翼|面向車道進出邊/.test(detail)) return ['這種坡道不適合這塊地', '坡道型式改回「直線坡道（預設）」；基地臨路面寬、想多停車，可以試「臨路雙坡道」。要保留原本的，換「車道進出邊」或縮小地下室退縮。', [T.layout, T.entry, T.base]];
+    if (/凸字形|環狀車道|螺旋|後翼|面向車道進出邊/.test(detail)) return ['這種坡道不適合這塊地', '坡道型式改回「直線坡道（預設）」；基地臨路面寬、想多停車，可以試「臨路雙坡道」（目前限基地 3,000 m² 以內）。要保留原本的，換「車道進出邊」或縮小地下室退縮。', [T.layout, T.entry, T.base]];
     if (/抬高/.test(detail)) return ['1F 抬高的數字不對', '填 0～1.5 m，或留空白用預設 1 m。', [T.raise]];
     if (/實設/.test(detail)) return ['車位不夠', '「地下室最多幾層」放寬或留空白；換「平面方向邊」讓每層多停幾輛；也確認汽車級距有沒有填對。', [T.floors, T.orient, T.cars]];
     return ['地下停車場算不出來', '先把坡道型式改回直線坡道、車道進出邊留空白再算一次。', [T.layout, T.entry]];
