@@ -415,6 +415,11 @@
     H4: ['緊急昇降機不符合', '「後側正中」核心只放得下 1 座緊急昇降機：10 層以上每層要在 1,500 m² 以下，1F 出口外面要有 4 m 寬的通道接到路。樓層太大時，核心範本改「自動」讓程式換；通道不夠時，換車道進、出口的邊。', [T.core, T.entry, T.exit]],
     S1: ['塔樓的柱子沒有直通最底層', '柱子碰到車道、車位或樓梯。核心範本改「自動」再算一次，或換「平面方向邊」。', [T.core, T.orient]],
   };
+  const TOLD = {   // 主機已經把原因和「改法」寫在說明裡的：標題照那個原因寫，不放籠統的建議（使用者 2027-01-02）
+    H2: [/面積不夠：/, ['15 層以上，特別安全梯的面積不夠', '「高度上限」改成上面寫的數字（最多 14 層，不用檢這一項）再算一次；要保留現在的樓層數，就由建築師把樓梯間和排煙空間加大到上面寫的面積。', [T.height]]],
+    E5: [/也試過，不能用：/, ['兩種核心都排不下，地上沒有樓層', '兩種核心的原因和改法都寫在上面，改其中一種就可以。', [T.land, T.raise, T.orient, T.layout]]],
+  };
+  const told = (id, detail) => TOLD[id] && TOLD[id][0].test(detail) && TOLD[id][1];
   function parkingRule(detail) {   // P1 有很多種原因，看程式回報的文字
     if (/「後側正中」只能配/.test(detail)) return ['「後側正中」核心只能配臨路雙坡道', '坡道型式改選「臨路雙坡道」（目前限基地 4,000 m² 以內），或核心範本改「自動」。', [T.layout, T.core]];
     if (/後側正中/.test(detail)) return ['這塊地放不下「後側正中」核心', '核心範本改「自動」，程式會改用「案例 A」核心；想保留的話，把地下室退縮、2F 以上退縮改小（要當地規定允許）。', [T.core, T.base, T.upper]];
@@ -440,7 +445,7 @@
       const detail = String(c.detail || ''), own = found.filter(x => x.id === c.id && x.level !== 'note' && (c.id !== 'S0a' || /不一致/.test(detail)));
       if (seen.has(c.id)) return []; seen.add(c.id);
       if (SYSTEM.test(c.id)) return [{ id: c.id, title: '程式自己畫的圖沒有通過檢查', why: detail, how: '這不是你填錯。請把這個任務告訴管理員；也可以先換核心範本或平面方向邊再算一次。', go: [T.core, T.orient], fixes: [], system: true }];
-      const [title, how, to] = (c.id === 'P1' ? parkingRule(detail) : (/後側正中|這個核心(沒有|加不進去)|塔樓柱|機間（兼梯廳）/.test(detail) && REAR[c.id]) || dual[c.id] || RULE[c.id] || DUAL[c.id]) || [c.name || c.id, '這一項還沒有對應的說明，請看原因；可以先換「核心範本」或「平面方向邊」再算一次。', [T.core, T.orient]];
+      const [title, how, to] = (c.id === 'P1' ? parkingRule(detail) : told(c.id, detail) || (/後側正中|這個核心(沒有|加不進去)|塔樓柱|機間（兼梯廳）/.test(detail) && REAR[c.id]) || dual[c.id] || RULE[c.id] || DUAL[c.id]) || [c.name || c.id, '這一項還沒有對應的說明，請看原因；可以先換「核心範本」或「平面方向邊」再算一次。', [T.core, T.orient]];
       const edge = /邊 (\d+)/.exec(detail), at = c.id === 'S0' && edge ? [go(`邊 ${edge[1]} 的退縮`, `edge${edge[1]}-groundM`)] : to;
       if (own.length) return own.map(x => ({ id: c.id, target: x.target, title: c.id === 'P1' ? title : x.title, why: c.id === 'P1' ? x.why.replace(/只改一兩格估不到.*$|（這是送出前的估計[^）]*）/, '') : x.why, how: c.id === 'P1' && tested ? `最快是套用上面「程式試算過」的設定。想自己調：${how}` : how, go: at, fixes: c.id === 'P1' && tested ? [] : x.fixes }));
       return [{ id: c.id, title, why: detail, how, go: at, fixes: [] }];

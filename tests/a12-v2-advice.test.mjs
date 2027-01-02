@@ -187,6 +187,13 @@ test('臨路雙坡道: every failure says where to change, and the raise advice 
   assert.doesNotMatch(why('H4', '緊急昇降機間 9.8 m²').title, /10 層/);   // 別的核心照舊
   assert.match(why('P1', '指定的車道出口邊 2（鄰地境界線）不是道路').title, /出口邊/);
   assert.match(why('P1', '環狀車道排法放不下').how, /臨路雙坡道/);
+  // 2027-01-02：主機把每一種核心的原因、差多少、怎麼改都寫在說明裡
+  const short = why('H2', '範本「案例 A（陽台在長邊、電梯 2×2）」：…；每座樓梯間＋排煙空間至少 15.5 m² ＜ 15 層以上居室面積 3%（21.9 m²）；面積不夠：特別安全梯A 15.5 m²（少 6.3 m²）。改法一：「高度上限」填 59.5 m，最多 14 層');
+  assert.match(short.title, /面積不夠/); assert.match(short.how, /高度上限/); assert.equal(short.go[0].target, 'parcel0-maxHeightM'); assert.match(short.why, /少 6\.3 m²/);
+  const both = why('E5', '地上排不出任何樓層：1F 退縮線、建蔽率內排不出照基地形狀的樓板。改法：程式試過，建蔽率要 45% 左右 1F 才排得出來（現在 30.0%）…。另一種核心「案例 A」也試過，不能用：標準層放不下核心…');
+  assert.match(both.title, /兩種核心都排不下/); assert.doesNotMatch(both.how, /25 層/);
+  assert.match(why('E5', '地上排不出任何樓層：高度或層數上限低於一層').how, /高度上限有沒有填錯/);   // 其他原因照舊
+  assert.match(why('P1', '臨路雙坡道排法：地下室放不下前車道、核心和核心後方的弧形坡道（…）。改法：縮小地下室退縮…。另一種核心（柱子由最上層直通最底層）也試過：地下室放不下核心和弧形坡道').title, /放不下繞核心的車道/);
 });
 test('the form offers 臨路雙坡道 with its exit edge', () => {
   const schema = JSON.parse(/<script type="application\/json" id="schema">(.*?)<\/script>/s.exec(read('a12-v2/form.html'))[1]);
